@@ -1,11 +1,10 @@
 /**
  * authStore.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Auth state backed by the API, with the session persisted in localStorage.
+ * Auth state backed by the API. The session itself is an HttpOnly cookie.
  */
 
-import { apiRequest } from "../services/apiClient"
-import { clearAuthToken, getAuthToken, setAuthToken } from "../services/authToken"
+import { apiRequest, ApiError, setUnauthorizedHandler } from "../services/apiClient"
 
 export interface User {
   id: string
@@ -26,6 +25,7 @@ export interface AuthState {
 
 const STORAGE_KEY = "archify_auth_user"
 const LEGACY_ACCOUNTS_KEY = "archify_accounts"
+const LEGACY_TOKEN_KEY = "archify_auth_token"
 
 function persistUser(user: User) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
@@ -52,12 +52,17 @@ interface ApiUser {
 }
 
 interface AuthResponse {
-  token: string
+  status?: string
   user: ApiUser
 }
 
 interface ProfileResponse {
   user: ApiUser
+}
+
+interface SessionResponse {
+  authenticated: boolean
+  user?: ApiUser
 }
 
 function toUser(user: ApiUser): User {
@@ -81,16 +86,17 @@ type Listener = (state: AuthState) => void
 
 function createAuthStore() {
   localStorage.removeItem(LEGACY_ACCOUNTS_KEY)
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
   const initialUser = loadUser()
-  if (!getAuthToken()) clearUser()
 
   let state: AuthState = {
-    user: getAuthToken() ? initialUser : null,
-    isAuthenticated: Boolean(getAuthToken() && initialUser),
-    isLoading: false,
+    user: initialUser,
+    isAuthenticated: Boolean(initialUser),
+    isLoading: true,
     error: null,
   }
 
+  let initPromise: Promise<void> | null = null
   const listeners = new Set<Listener>()
 
   function notify() {
@@ -102,12 +108,60 @@ function createAuthStore() {
     notify()
   }
 
-  return {
+  setUnauthorizedHandler(() => {
+    if (!state.isAuthenticated && !state.user) return
+    clearUser()
+    setState({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      error: "Your session expired. Please sign in again.",
+    })
+  })
+
+  const store = {
     getState: () => state,
 
     subscribe(fn: Listener) {
       listeners.add(fn)
       return () => listeners.delete(fn)
+    },
+
+    async initialize(): Promise<void> {
+      if (initPromise) return initPromise
+      initPromise = (async () => {
+        try {
+          const response = await apiRequest<SessionResponse>("/api/auth/session")
+          if (!response.authenticated || !response.user) {
+            clearUser()
+            setState({ user: null, isAuthenticated: false, isLoading: false, error: null })
+            return
+          }
+          const user = toUser(response.user)
+          persistUser(user)
+          setState({ user, isAuthenticated: true, isLoading: false, error: null })
+        } catch (error) {
+          // If backend is unreachable (no HTTP status), keep current hinted state.
+          if (error instanceof ApiError && error.status === undefined) {
+            setState({ isLoading: false })
+            return
+          }
+          clearUser()
+          setState({
+            user: null,
+            isAuthenticated: false,
+            isLoading: false,
+            error: error instanceof ApiError && (error.status === 401 || error.status === 404)
+              ? null
+              : errorMessage(error),
+          })
+        }
+      })()
+      return initPromise
+    },
+
+    restoreSession(): Promise<void> {
+      return store.initialize()
     },
 
     // ── Sign up ────────────────────────────────────────────────────────────
@@ -122,7 +176,6 @@ function createAuthStore() {
           method: "POST",
           body: JSON.stringify({ name, email, password }),
         })
-        setAuthToken(response.token)
         const user = toUser(response.user)
         persistUser(user)
         setState({ user, isAuthenticated: true, isLoading: false, error: null })
@@ -140,7 +193,6 @@ function createAuthStore() {
           method: "POST",
           body: JSON.stringify({ email, password }),
         })
-        setAuthToken(response.token)
         const user = toUser(response.user)
         persistUser(user)
         setState({ user, isAuthenticated: true, isLoading: false, error: null })
@@ -151,10 +203,14 @@ function createAuthStore() {
     },
 
     // ── Logout ─────────────────────────────────────────────────────────────
-    logout() {
+    async logout(): Promise<void> {
+      try {
+        await apiRequest("/api/auth/logout", { method: "POST" })
+      } catch {
+        // Clear local account state even if the server is unreachable.
+      }
       clearUser()
-      clearAuthToken()
-      setState({ user: null, isAuthenticated: false, error: null })
+      setState({ user: null, isAuthenticated: false, isLoading: false, error: null })
     },
 
     // ── Update profile ─────────────────────────────────────────────────────
@@ -201,7 +257,6 @@ function createAuthStore() {
           body: JSON.stringify({ password }),
         })
         clearUser()
-        clearAuthToken()
         setState({ user: null, isAuthenticated: false, isLoading: false, error: null })
       } catch (error) {
         setState({ isLoading: false, error: errorMessage(error) })
@@ -213,6 +268,9 @@ function createAuthStore() {
       setState({ error: null })
     },
   }
+
+  void store.initialize()
+  return store
 }
 
 export const authStore = createAuthStore()
