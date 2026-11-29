@@ -6,8 +6,17 @@
  */
 
 import { generateArchitecture } from '../services/requirementService.js';
+import { env } from '../config/env.js';
 
 export const generateRequirements = async (req, res) => {
+  if (!env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      status: 'error',
+      code: 'AI_NOT_CONFIGURED',
+      message: 'AI blueprint generation is unavailable until GEMINI_API_KEY is configured on the backend.'
+    });
+  }
+
   try {
     const { projectName, description, targetUsers, preferredTechStack } = req.body;
     

@@ -8,14 +8,15 @@
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../config/env.js';
 
-// Initialize the Gemini client once at module load.
-// The `env` import guarantees GEMINI_API_KEY is validated before this runs.
-const ai = new GoogleGenAI({
-  apiKey: env.GEMINI_API_KEY
-});
-
 export const generateJSON = async (systemPrompt, userPrompt) => {
+  if (!env.GEMINI_API_KEY) {
+    const error = new Error('AI generation is not configured. Set GEMINI_API_KEY on the backend.');
+    error.statusCode = 503;
+    throw error;
+  }
+
   try {
+    const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
     // Combine system + user prompt into a single user turn.
     // (Gemini's generateContent API does not have a separate system role in the same way as OpenAI's Chat API.)
     const combinedPrompt = systemPrompt + '\n\n' + userPrompt;

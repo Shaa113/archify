@@ -2,7 +2,7 @@
  * authMiddleware.js
  *
  * A basic JWT validation middleware to protect our routes.
- * It expects a Bearer token in the Authorization header.
+ * It reads the HttpOnly session cookie set by the authentication endpoints.
  *
  * WHY this matters:
  * - We import JWT_SECRET from env.js, which validates it at startup.
@@ -14,16 +14,13 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
 export const requireAuth = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = req.cookies?.archify_session;
+  if (!token) {
     return res.status(401).json({
       status: 'error',
-      message: 'Unauthorized: Missing or invalid Authorization header'
+      message: 'Unauthorized: Session is missing.'
     });
   }
-
-  const token = authHeader.split(' ')[1];
 
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET);

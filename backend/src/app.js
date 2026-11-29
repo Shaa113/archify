@@ -1,34 +1,30 @@
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import { aiRoutes } from './routes/aiRoutes.js';
 import { authRoutes } from './routes/authRoutes.js';
+import { architectureRoutes } from './routes/architectureRoutes.js';
+import { simulationRoutes } from './routes/simulationRoutes.js';
 
-// 1. Initialize the Express application
-// We do this in a separate file from server.js so that we can import this `app`
-// instance into our test files without actually starting the server on a port.
 const app = express();
 
-// 2. Global Middlewares
-// Middlewares are functions that run before your route handlers.
-// They can modify the request, response, or end the request cycle early.
+// CORS: allow requests from the Vite dev server.
+// In production, set FRONTEND_URL to your deployed frontend domain.
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+  credentials: true,
+}));
 
-// Enable CORS (Cross-Origin Resource Sharing)
-// This allows our frontend application to make requests to our backend API.
-// Without this, the browser would block requests from different origins for security reasons.
-app.use(cors());
-
-// Parse incoming JSON payloads
-// When a client sends data in the body of a request as JSON, this middleware
-// parses it and makes it available on `req.body`.
 app.use(express.json());
+app.use(cookieParser());
 
-// 3. Define routes
+// Routes
 app.use('/api/ai', aiRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/architectures', architectureRoutes);
+app.use('/api/simulations', simulationRoutes);
 
-// For now, we will just add a simple health check route.
-// A health check endpoint is standard practice. It allows load balancers or
-// monitoring tools to verify that our application is up and running.
+// Health check
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'success',
@@ -37,6 +33,16 @@ app.get('/health', (req, res) => {
   });
 });
 
-// 4. Export the app instance
-export { app };
+// Global error handler — catches any error thrown or passed to next()
+// This prevents stack traces leaking to the client in production.
+app.use((err, req, res, _next) => {
+  console.error('Unhandled error:', err);
+  res.status(500).json({
+    status: 'error',
+    message: process.env.NODE_ENV === 'production'
+      ? 'An internal server error occurred.'
+      : err.message || 'An internal server error occurred.'
+  });
+});
 
+export { app };

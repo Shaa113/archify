@@ -2,7 +2,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { Blueprint } from '../models/Blueprint.js';
+import { Architecture } from '../models/Architecture.js';
+import { SimulationRun } from '../models/SimulationRun.js';
 import { User } from '../models/User.js';
+import { preferencesPatchSchema } from '../services/architectureValidation.js';
 
 const publicUser = (user) => ({
   id: user._id.toString(),
@@ -10,6 +13,24 @@ const publicUser = (user) => ({
   email: user.email,
   createdAt: user.createdAt
 });
+
+const SESSION_COOKIE = 'archify_session';
+const sessionCookieOptions = {
+  httpOnly: true,
+  secure: env.NODE_ENV === 'production',
+  sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
+  path: '/',
+  maxAge: 7 * 24 * 60 * 60 * 1000
+};
+
+const setSessionCookie = (res, user) => {
+  res.cookie(SESSION_COOKIE, issueToken(user), sessionCookieOptions);
+};
+
+const clearSessionCookie = (res) => {
+  const { maxAge, ...clearOptions } = sessionCookieOptions;
+  res.clearCookie(SESSION_COOKIE, clearOptions);
+};
 
 const issueToken = (user) => jwt.sign(
   { userId: user._id.toString() },
@@ -51,9 +72,9 @@ export const register = async (req, res) => {
     throw error;
   }
 
+  setSessionCookie(res, user);
   return res.status(201).json({
     status: 'success',
-    token: issueToken(user),
     user: publicUser(user)
   });
 };
@@ -69,17 +90,57 @@ export const login = async (req, res) => {
     return res.status(401).json({ status: 'error', message: 'Invalid email or password.' });
   }
 
+  setSessionCookie(res, user);
   return res.json({
     status: 'success',
-    token: issueToken(user),
     user: publicUser(user)
   });
+};
+
+export const logout = async (_req, res) => {
+  clearSessionCookie(res);
+  return res.json({ status: 'success', message: 'Signed out.' });
+};
+
+export const getSession = async (req, res) => {
+  const token = req.cookies?.[SESSION_COOKIE];
+  if (!token) return res.json({ status: 'success', authenticated: false });
+  try {
+    const decoded = jwt.verify(token, env.JWT_SECRET);
+    const user = await User.findById(decoded.userId);
+    if (!user) {
+      clearSessionCookie(res);
+      return res.json({ status: 'success', authenticated: false });
+    }
+    return res.json({ status: 'success', authenticated: true, user: publicUser(user) });
+  } catch {
+    clearSessionCookie(res);
+    return res.json({ status: 'success', authenticated: false });
+  }
 };
 
 export const getProfile = async (req, res) => {
   const user = await User.findById(req.user.userId);
   if (!user) return res.status(404).json({ status: 'error', message: 'Account not found.' });
   return res.json({ status: 'success', user: publicUser(user) });
+};
+
+export const getPreferences = async (req, res) => {
+  const user = await User.findById(req.user.userId);
+  if (!user) return res.status(404).json({ status: 'error', message: 'Account not found.' });
+  return res.json({ status: 'success', preferences: user.preferences });
+};
+
+export const updatePreferences = async (req, res) => {
+  const parsed = preferencesPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ status: 'error', message: parsed.error.issues[0]?.message || 'Preferences are invalid.' });
+  }
+  const user = await User.findById(req.user.userId);
+  if (!user) return res.status(404).json({ status: 'error', message: 'Account not found.' });
+  user.preferences = { ...user.preferences?.toObject?.(), ...parsed.data };
+  await user.save();
+  return res.json({ status: 'success', preferences: user.preferences });
 };
 
 export const updateProfile = async (req, res) => {
@@ -138,7 +199,12 @@ export const deleteAccount = async (req, res) => {
     return res.status(401).json({ status: 'error', message: 'Incorrect password.' });
   }
 
-  await Blueprint.deleteMany({ userId: user._id.toString() });
+  await Promise.all([
+    Blueprint.deleteMany({ userId: user._id.toString() }),
+    Architecture.deleteMany({ userId: user._id.toString() }),
+    SimulationRun.deleteMany({ userId: user._id.toString() })
+  ]);
   await user.deleteOne();
+  clearSessionCookie(res);
   return res.json({ status: 'success', message: 'Account deleted successfully.' });
 };
