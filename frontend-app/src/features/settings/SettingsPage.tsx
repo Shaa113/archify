@@ -18,7 +18,7 @@ import {
 } from "lucide-react"
 import { Badge, Button, Card, Input, PageHeader, Select } from "../../components/ui"
 import { useAuth } from "../../hooks/useAuth"
-import { useSettings } from "../../hooks/useSettings"
+import type { Settings as UserSettings } from "../../hooks/useSettings"
 import {
   validateConfirmPassword,
   validateEmail,
@@ -28,7 +28,15 @@ import {
 
 // ─── Settings Page ────────────────────────────────────────────────────────────
 
-export function SettingsPage() {
+export function SettingsPage({
+  settings,
+  updateSettings,
+  syncError,
+}: {
+  settings: UserSettings
+  updateSettings: (patch: Partial<UserSettings>) => void
+  syncError: string
+}) {
   const [activeTab, setActiveTab] = useState<"profile" | "account" | "notifications" | "security">("profile")
 
   const tabs = [
@@ -60,8 +68,8 @@ export function SettingsPage() {
         </nav>
         <div className="settings-content">
           {activeTab === "profile" && <ProfileSection />}
-          {activeTab === "account" && <AccountSection />}
-          {activeTab === "notifications" && <NotificationsSection />}
+          {activeTab === "account" && <AccountSection settings={settings} updateSettings={updateSettings} syncError={syncError} />}
+          {activeTab === "notifications" && <NotificationsSection settings={settings} updateSettings={updateSettings} syncError={syncError} />}
           {activeTab === "security" && <SecuritySection />}
         </div>
       </div>
@@ -181,13 +189,21 @@ function ProfileSection() {
 
 // ─── Account section ──────────────────────────────────────────────────────────
 
-function AccountSection() {
-  const { settings, updateSettings } = useSettings()
+function AccountSection({
+  settings,
+  updateSettings,
+  syncError,
+}: {
+  settings: UserSettings
+  updateSettings: (patch: Partial<UserSettings>) => void
+  syncError: string
+}) {
   const { logout } = useAuth()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
   return (
     <div className="settings-stack">
+      {syncError && <p role="status" className="settings-alert settings-alert-error">{syncError}</p>}
       <Card>
         <div className="section-heading">
           <div>
@@ -271,8 +287,15 @@ function AccountSection() {
 
 // ─── Notifications section ────────────────────────────────────────────────────
 
-function NotificationsSection() {
-  const { settings, updateSettings } = useSettings()
+function NotificationsSection({
+  settings,
+  updateSettings,
+  syncError,
+}: {
+  settings: UserSettings
+  updateSettings: (patch: Partial<UserSettings>) => void
+  syncError: string
+}) {
   return (
     <Card>
       <div className="section-heading">
@@ -280,7 +303,7 @@ function NotificationsSection() {
           <h2>Notification preferences</h2>
           <p>Control when Archify notifies you</p>
         </div>
-        <Badge>Client-side only</Badge>
+        <Badge tone={syncError ? "amber" : "green"}>{syncError ? "Sync issue" : "Account synced"}</Badge>
       </div>
       <div className="settings-form">
         {(
@@ -295,21 +318,19 @@ function NotificationsSection() {
               <strong>{label}</strong>
               <p>{description}</p>
             </div>
-            <div
+            <button
+              type="button"
               className={`toggle ${settings[key] ? "toggle-on" : ""}`}
               role="switch"
+              aria-label={label}
               aria-checked={Boolean(settings[key])}
-              tabIndex={0}
               onClick={() => updateSettings({ [key]: !settings[key] })}
-              onKeyDown={(e) => e.key === "Enter" && updateSettings({ [key]: !settings[key] })}
             >
               <span className="toggle-thumb" />
-            </div>
+            </button>
           </label>
         ))}
-        <p className="settings-note">
-          Email delivery requires backend integration (Phase 4). Preferences are saved locally.
-        </p>
+        <p className="settings-note">Preferences are stored on your account. Email delivery is not configured.</p>
       </div>
     </Card>
   )

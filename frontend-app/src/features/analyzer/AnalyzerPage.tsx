@@ -1,13 +1,10 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   CircleX,
   Clock3,
-  Filter,
   History,
-  Lightbulb,
   Play,
   RefreshCw,
   ScanSearch,
@@ -17,12 +14,14 @@ import {
 } from "lucide-react"
 import type { Page } from "../../App"
 import { Badge, Button, Card, PageHeader, Select } from "../../components/ui"
-import { isApiConfigured } from "../../config/env"
+import { listArchitectures, type ArchitectureSummary } from "../../services/architectureService"
+import { analyzerService, type AnalysisResponse } from "../../services/analyzerService"
+import { ApiError } from "../../services/apiClient"
 import { AnalyzerDetailPanel } from "./AnalyzerDetailPanel"
 import { AnalyzerFindingCard } from "./AnalyzerFindingCard"
 import { AnalyzerHistory } from "./AnalyzerHistory"
-import { sampleFindings } from "./sampleData"
 import type {
+  AnalysisRun,
   AnalysisSeverity,
   AnalysisStatus,
   AnalyzerFinding,
@@ -31,54 +30,147 @@ import type {
 
 type FilterTab = "all" | AnalysisSeverity
 
-const stages = [
-  "Reading architecture graph",
-  "Checking structural rules",
-  "Evaluating configuration",
-  "Reviewing capacity assumptions",
-  "Prioritizing recommendations",
-]
-
-const categories = [
-  ["Structural", 6, "1 error", "red"],
-  ["Configuration", 5, "5 passed", "green"],
-  ["Scalability", 4, "1 warning", "amber"],
-  ["Reliability", 3, "1 warning", "amber"],
-  ["Performance", 4, "1 warning", "amber"],
-  ["Optimization", 2, "1 suggestion", "violet"],
-] as const
-
 export function AnalyzerPage({
   onNavigate,
   onViewInArchitecture,
 }: {
   onNavigate: (page: Page) => void
-  onViewInArchitecture: (finding: AnalyzerFinding) => void
+  onViewInArchitecture: (finding: AnalyzerFinding, architectureId?: string) => void
 }) {
-  const [architectureId, setArchitectureId] = useState("commerce-v2")
-  const [status, setStatus] = useState<AnalysisStatus>("completed-with-errors")
-  const [stage, setStage] = useState(0)
+  const [architectures, setArchitectures] = useState<ArchitectureSummary[]>([])
+  const [architectureId, setArchitectureId] = useState("")
+  const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null)
+  const [history, setHistory] = useState<AnalysisRun[]>([])
+  const [status, setStatus] = useState<AnalysisStatus>("not-analyzed")
+  const [isLoadingArchs, setIsLoadingArchs] = useState(true)
+  const [error, setError] = useState("")
   const [filter, setFilter] = useState<FilterTab>("all")
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState("severity")
   const [selected, setSelected] = useState<AnalyzerFinding | null>(null)
   const [showHistory, setShowHistory] = useState(false)
-  const [reviews, setReviews] = useState<Record<string, ReviewState>>({})
 
-  const counts = {
-    error: sampleFindings.filter((finding) => finding.severity === "error")
-      .length,
-    warning: sampleFindings.filter((finding) => finding.severity === "warning")
-      .length,
-    passed: 21,
-    suggestion: sampleFindings.filter(
-      (finding) => finding.severity === "suggestion",
-    ).length,
+  useEffect(() => {
+    let active = true
+    listArchitectures()
+      .then((items) => {
+        if (!active) return
+        setArchitectures(items)
+        if (items.length === 0) {
+          setStatus("no-architecture")
+        } else {
+          setArchitectureId(items[0]._id)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : "Could not load architectures.")
+          setStatus("failed")
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingArchs(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!architectureId) return
+    let active = true
+    setError("")
+    setSelected(null)
+
+    Promise.all([
+      analyzerService.getLatest(architectureId).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null
+        throw err
+      }),
+      analyzerService.getHistory(architectureId).catch(() => [] as AnalysisRun[]),
+    ])
+      .then(([latest, runs]) => {
+        if (!active) return
+        setHistory(runs)
+        if (!latest) {
+          setAnalysis(null)
+          setStatus("not-analyzed")
+          return
+        }
+        setAnalysis(latest)
+        const hasErrors = latest.findings.some((f) => f.severity === "error")
+        setStatus(hasErrors ? "completed-with-errors" : "completed")
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : "Could not load analysis.")
+          setStatus("failed")
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [architectureId])
+
+  async function runAnalysis() {
+    if (!architectureId) {
+      setStatus("no-architecture")
+      return
+    }
+    setStatus("analyzing")
+    setError("")
+    try {
+      const result = await analyzerService.analyze(architectureId)
+      const runs = await analyzerService.getHistory(architectureId).catch(() => [] as AnalysisRun[])
+      setAnalysis(result)
+      setHistory(runs)
+      const hasErrors = result.findings.some((f) => f.severity === "error")
+      setStatus(hasErrors ? "completed-with-errors" : "completed")
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Analysis failed.")
+      setStatus("failed")
+    }
   }
+
+  async function selectRun(runId: string) {
+    setError("")
+    try {
+      const loaded = await analyzerService.getById(runId)
+      setAnalysis(loaded)
+      const hasErrors = loaded.findings.some((f) => f.severity === "error")
+      setStatus(hasErrors ? "completed-with-errors" : "completed")
+      setShowHistory(false)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load analysis run.")
+    }
+  }
+
+  async function setReview(findingId: string, state: ReviewState) {
+    if (!analysis) return
+    try {
+      const updated = await analyzerService.updateReview(analysis.id, findingId, state)
+      setAnalysis(updated)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save review state.")
+    }
+  }
+
+  const findings = analysis?.findings ?? []
+  const reviews = analysis?.reviews ?? {}
+
+  const counts = useMemo(() => ({
+    error: findings.filter((f) => f.severity === "error").length,
+    warning: findings.filter((f) => f.severity === "warning").length,
+    passed: findings.filter((f) => f.severity === "passed").length,
+    suggestion: findings.filter((f) => f.severity === "suggestion").length,
+  }), [findings])
+
+  const score = analysis?.summary?.score ?? Math.max(0, 100 - counts.error * 15 - counts.warning * 5)
 
   const filtered = useMemo(() => {
     const severityOrder = { error: 0, warning: 1, suggestion: 2, passed: 3 }
-    return sampleFindings
+    return findings
       .filter((finding) => filter === "all" || finding.severity === filter)
       .filter((finding) =>
         `${finding.title} ${finding.ruleId} ${finding.affected} ${finding.category}`
@@ -90,211 +182,130 @@ export function AnalyzerPage({
           ? a.affected.localeCompare(b.affected)
           : severityOrder[a.severity] - severityOrder[b.severity],
       )
-  }, [filter, query, sort])
+  }, [findings, filter, query, sort])
 
-  function runAnalysis() {
-    if (!architectureId) {
-      setStatus("no-architecture")
-      return
-    }
-    setStatus("analyzing")
-    setStage(0)
-    stages.forEach((_, index) => {
-      window.setTimeout(() => setStage(index), index * 360)
-    })
-    window.setTimeout(() => setStatus("completed-with-errors"), 1900)
-  }
-
-  function setReview(id: string, state: ReviewState) {
-    setReviews((current) => ({ ...current, [id]: state }))
-  }
+  const selectedArch = architectures.find((a) => a._id === architectureId)
 
   const tabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: "all", label: "All Findings", count: sampleFindings.length },
+    { id: "all", label: "All Findings", count: findings.length },
     { id: "error", label: "Errors", count: counts.error },
     { id: "warning", label: "Warnings", count: counts.warning },
-    { id: "passed", label: "Passed", count: 2 },
+    { id: "passed", label: "Passed", count: counts.passed },
     { id: "suggestion", label: "Suggestions", count: counts.suggestion },
   ]
 
   return (
-    <div className="analyzer-page">
+    <div>
       <PageHeader
-        eyebrow="Understand your architecture before it breaks"
+        eyebrow="Rules-based architecture analyzer"
         title="Architecture Analyzer"
-        description="Detect structural risks, uncover bottlenecks, and improve your design."
+        description="Evaluate saved graph topology and latest simulation metrics for structural, reliability, and scaling risks."
         actions={
           <>
-            <Button variant="secondary" onClick={() => setShowHistory(true)}>
-              <History size={16} />
-              View Previous Analysis
+            <Button variant="secondary" onClick={() => setShowHistory(true)} disabled={!architectureId}>
+              <History size={15} />
+              History ({history.length})
             </Button>
-            <Button onClick={runAnalysis} disabled={status === "analyzing"}>
-              {status === "analyzing" ? (
-                <RefreshCw className="spin-icon" size={16} />
-              ) : (
-                <ScanSearch size={16} />
-              )}
-              {status === "analyzing" ? "Analyzing…" : "Run Analysis"}
+            <Button onClick={() => void runAnalysis()} disabled={!architectureId || status === "analyzing"}>
+              <RefreshCw size={15} className={status === "analyzing" ? "spin-icon" : ""} />
+              {status === "analyzing" ? "Analyzing…" : "Run analysis"}
             </Button>
           </>
         }
       />
-      <div className="analyzer-context">
-        <label>
-          <span>Architecture</span>
-          <select
-            value={architectureId}
-            onChange={(event) => {
-              setArchitectureId(event.target.value)
-              setStatus(event.target.value ? "not-analyzed" : "no-architecture")
-            }}
-          >
-            <option value="">Select an architecture</option>
-            <option value="commerce-v2">Commerce Platform v2</option>
-            <option value="url-shortener">Global URL Shortener</option>
-            <option value="analytics">Real-time Analytics</option>
-          </select>
-          <ChevronDown size={14} />
-        </label>
-        <div>
-          <Clock3 size={15} />
-          <span>
-            Last analyzed
-            <strong>
-              {status === "not-analyzed" || status === "no-architecture"
-                ? "Not analyzed yet"
-                : "Today at 10:42 AM"}
-            </strong>
-          </span>
-        </div>
-        <Badge tone="violet">Demo Data</Badge>
-        <p>
-          Sample analysis only. No live architecture analysis is being claimed.
-        </p>
-      </div>
 
-      {status === "no-architecture" ? (
+      {error && <p role="alert" className="settings-alert settings-alert-error">{error}</p>}
+
+      {!isLoadingArchs && architectures.length > 0 && (
+        <div className="analyzer-context">
+          <Select
+            label="Architecture"
+            value={architectureId}
+            onChange={(event) => setArchitectureId(event.target.value)}
+          >
+            {architectures.map((arch) => (
+              <option key={arch._id} value={arch._id}>
+                {arch.name}
+              </option>
+            ))}
+          </Select>
+          <div>
+            <Clock3 size={15} />
+            <span>
+              Last analyzed
+              <strong>{analysis ? new Date(analysis.analyzedAt).toLocaleString() : "Never"}</strong>
+            </span>
+          </div>
+          <div>
+            <ShieldCheck size={15} />
+            <span>
+              Components
+              <strong>{selectedArch?.nodeCount ?? 0} nodes</strong>
+            </span>
+          </div>
+          <p>Backed by MongoDB + latest simulation run</p>
+        </div>
+      )}
+
+      {isLoadingArchs && (
+        <Card className="analyzer-empty-state"><p>Loading saved architectures…</p></Card>
+      )}
+
+      {!isLoadingArchs && status === "no-architecture" && (
         <AnalyzerState
           icon={ScanSearch}
-          title="Select an architecture to analyze"
-          description="Choose a saved design above to inspect its graph, configuration, and applicable rules."
+          title="Save an architecture first"
+          description="Create and save a design in Architecture Studio before running the analyzer."
+          action={<Button onClick={() => onNavigate("studio")}>Open Studio</Button>}
         />
-      ) : status === "not-analyzed" ? (
+      )}
+
+      {!isLoadingArchs && status === "not-analyzed" && (
         <AnalyzerState
           icon={Sparkles}
-          title="This architecture has not been analyzed"
-          description="Run analysis to check structural, configuration, scalability, reliability, and performance rules."
-          action={<Button onClick={runAnalysis}>Run first analysis</Button>}
+          title="Ready to analyze"
+          description="Run rules-based checks against this saved architecture and its latest simulation run."
+          action={<Button onClick={() => void runAnalysis()}>Run analysis</Button>}
         />
-      ) : status === "analyzing" ? (
+      )}
+
+      {status === "analyzing" && (
         <Card className="analyzing-state">
-          <div className="analysis-progress-ring">
-            <ScanSearch size={24} />
-          </div>
-          <Badge tone="blue">Static analysis in progress</Badge>
-          <h2>{stages[stage]}</h2>
-          <p>
-            Archify is evaluating configured rules. No live metrics are being
-            generated.
-          </p>
-          <div className="analysis-progress">
-            <i style={{ width: `${((stage + 1) / stages.length) * 100}%` }} />
-          </div>
-          <div className="analysis-stages">
-            {stages.map((item, index) => (
-              <span key={item} className={index <= stage ? "complete" : ""}>
-                {index < stage ? (
-                  <CheckCircle2 size={14} />
-                ) : (
-                  <i>{index + 1}</i>
-                )}
-                {item}
-              </span>
-            ))}
-          </div>
+          <div className="analysis-progress-ring"><ScanSearch size={24} /></div>
+          <h2>Analyzing architecture</h2>
+          <p>Running structural validation and simulation bottleneck checks…</p>
         </Card>
-      ) : status === "failed" ? (
-        <AnalyzerState
-          icon={CircleX}
-          title="Analysis could not be completed"
-          description="The analysis service returned an error. Your architecture was not modified."
-          action={<Button onClick={runAnalysis}>Try again</Button>}
-        />
-      ) : (
+      )}
+
+      {(status === "completed" || status === "completed-with-errors") && analysis && (
         <>
           <div className="analyzer-summary">
             <Card className="health-card">
               <div className="health-gauge">
-                <strong>82</strong>
-                <span>Health score</span>
+                <strong>{score}</strong>
+                <span>SCORE</span>
               </div>
               <div>
-                <Badge tone="amber">
-                  <AlertTriangle size={12} />
-                  Needs attention
+                <Badge tone={counts.error > 0 ? "red" : counts.warning > 0 ? "amber" : "green"}>
+                  {counts.error > 0 ? "Needs fixes" : counts.warning > 0 ? "Review warnings" : "Healthy"}
                 </Badge>
-                <strong>Good foundation</strong>
-                <p>Resolve the structural error before simulation.</p>
+                <strong>{selectedArch?.name}</strong>
+                <p>{findings.length} finding(s) recorded</p>
               </div>
             </Card>
-            <SummaryCard
-              icon={Filter}
-              label="Total checks"
-              value="24"
-              tone="blue"
-            />
-            <SummaryCard icon={CircleX} label="Errors" value="1" tone="red" />
-            <SummaryCard
-              icon={AlertTriangle}
-              label="Warnings"
-              value="2"
-              tone="amber"
-            />
-            <SummaryCard
-              icon={ShieldCheck}
-              label="Passed checks"
-              value="21"
-              tone="green"
-            />
+            <SummaryCard icon={CircleX} label="Errors" value={String(counts.error)} tone="red" />
+            <SummaryCard icon={AlertTriangle} label="Warnings" value={String(counts.warning)} tone="amber" />
+            <SummaryCard icon={CheckCircle2} label="Passed" value={String(counts.passed)} tone="green" />
+            <SummaryCard icon={Sparkles} label="Suggestions" value={String(counts.suggestion)} tone="blue" />
           </div>
-
-          <Card className="analyzer-categories">
-            <div className="section-heading">
-              <div>
-                <h2>Analysis coverage</h2>
-                <p>Checks grouped by engineering concern</p>
-              </div>
-              <Badge tone="violet">6 categories</Badge>
-            </div>
-            <div className="category-grid">
-              {categories.map(([name, count, result, tone]) => (
-                <button key={name} onClick={() => setQuery(name)}>
-                  <span className={`category-mark ${tone}`} />
-                  <span>
-                    <strong>{name}</strong>
-                    <small>{count} checks</small>
-                  </span>
-                  <Badge tone={tone as "red" | "green" | "amber" | "violet"}>
-                    {result}
-                  </Badge>
-                </button>
-              ))}
-            </div>
-          </Card>
 
           <Card className="findings-explorer">
             <div className="findings-header">
               <div>
                 <h2>Findings explorer</h2>
-                <p>
-                  Review evidence and recommended changes before simulation.
-                </p>
+                <p>Review evidence, trade-offs, and click through to Studio.</p>
               </div>
-              <Button
-                variant="secondary"
-                onClick={() => onNavigate("simulations")}
-              >
+              <Button variant="secondary" onClick={() => onNavigate("simulations")}>
                 Continue to Simulation <Play size={14} />
               </Button>
             </div>
@@ -319,10 +330,7 @@ export function AnalyzerPage({
                   placeholder="Search rule, component, or category"
                 />
               </label>
-              <Select
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
-              >
+              <Select value={sort} onChange={(event) => setSort(event.target.value)}>
                 <option value="severity">Sort by severity</option>
                 <option value="component">Sort by component</option>
               </Select>
@@ -336,7 +344,7 @@ export function AnalyzerPage({
                     finding={finding}
                     reviewState={reviews[finding.id] || "open"}
                     onOpen={() => setSelected(finding)}
-                    onView={() => onViewInArchitecture(finding)}
+                    onView={() => onViewInArchitecture(finding, architectureId)}
                   />
                 ))
               ) : (
@@ -344,9 +352,7 @@ export function AnalyzerPage({
                   <Search size={24} />
                   <strong>No matching findings</strong>
                   <p>Adjust the filter or clear your search.</p>
-                  <Button variant="ghost" onClick={() => setQuery("")}>
-                    Clear search
-                  </Button>
+                  <Button variant="ghost" onClick={() => setQuery("")}>Clear search</Button>
                 </div>
               )}
             </div>
@@ -354,73 +360,44 @@ export function AnalyzerPage({
         </>
       )}
 
-      {!isApiConfigured && status !== "analyzing" && (
-        <div className="analyzer-backend-note">
-          <Lightbulb size={16} />
-          <p>
-            <strong>Demo mode:</strong> Analyzer endpoints are prepared but no
-            backend is configured. Results shown here are typed sample data.
-          </p>
-        </div>
-      )}
       {selected && (
         <AnalyzerDetailPanel
           finding={selected}
           reviewState={reviews[selected.id] || "open"}
           onClose={() => setSelected(null)}
-          onReview={() => setReview(selected.id, "reviewed")}
+          onReview={() => void setReview(selected.id, "reviewed")}
           onDismiss={() => {
-            setReview(selected.id, "dismissed")
+            void setReview(selected.id, "dismissed")
             setSelected(null)
           }}
-          onView={() => onViewInArchitecture(selected)}
+          onView={() => onViewInArchitecture(selected, architectureId)}
         />
       )}
-      {showHistory && <AnalyzerHistory onClose={() => setShowHistory(false)} />}
+      {showHistory && (
+        <AnalyzerHistory
+          history={history}
+          activeRunId={analysis?.id ?? ""}
+          onSelectRun={(id) => void selectRun(id)}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
     </div>
   )
 }
 
-function SummaryCard({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: typeof Filter
-  label: string
-  value: string
-  tone: string
-}) {
+function SummaryCard({ icon: Icon, label, value, tone }: { icon: typeof CircleX; label: string; value: string; tone: string }) {
   return (
     <Card className="analyzer-stat">
-      <span className={`summary-icon ${tone}`}>
-        <Icon size={18} />
-      </span>
-      <div>
-        <p>{label}</p>
-        <strong>{value}</strong>
-      </div>
+      <span className={`summary-icon ${tone}`}><Icon size={18} /></span>
+      <div><p>{label}</p><strong>{value}</strong></div>
     </Card>
   )
 }
 
-function AnalyzerState({
-  icon: Icon,
-  title,
-  description,
-  action,
-}: {
-  icon: typeof ScanSearch
-  title: string
-  description: string
-  action?: React.ReactNode
-}) {
+function AnalyzerState({ icon: Icon, title, description, action }: { icon: typeof ScanSearch; title: string; description: string; action?: React.ReactNode }) {
   return (
     <Card className="analyzer-empty-state">
-      <span>
-        <Icon size={27} />
-      </span>
+      <span><Icon size={27} /></span>
       <h2>{title}</h2>
       <p>{description}</p>
       {action}

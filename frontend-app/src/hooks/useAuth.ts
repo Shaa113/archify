@@ -25,6 +25,7 @@ export function useAuth() {
     updateProfile: authStore.updateProfile.bind(authStore),
     changePassword: authStore.changePassword.bind(authStore),
     deleteAccount: authStore.deleteAccount.bind(authStore),
+    restoreSession: authStore.restoreSession,
     clearError: authStore.clearError.bind(authStore),
   }
 }

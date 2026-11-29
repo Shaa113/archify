@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { simulateArchitecture } from '../src/services/simulationService.js';
+import { simulateArchitecture } from '../src/modules/simulation/simulationEngine.js';
 
 const architecture = {
   name: 'Capacity test',
@@ -47,8 +47,41 @@ test('rejects architectures without required compute and database components', (
 
   assert.deepEqual(result, {
     success: false,
-    message: 'A supported simulation needs at least one application server and one SQL database.'
+    message: 'A supported simulation needs at least one application server and one database (SQL or NoSQL).'
   });
+});
+
+test('latency reflects appServer bottleneck utilization and warns on multiple servers without load balancer', () => {
+  const multiServerNoLb = {
+    name: 'No LB',
+    nodes: [
+      { id: 'app1', position: { x: 0, y: 0 }, data: { type: 'appServer' } },
+      { id: 'app2', position: { x: 0, y: 100 }, data: { type: 'appServer' } },
+      { id: 'db', position: { x: 200, y: 0 }, data: { type: 'database' } }
+    ],
+    edges: [
+      { id: 'e1', source: 'app1', target: 'db' },
+      { id: 'e2', source: 'app2', target: 'db' }
+    ]
+  };
+
+  const result = simulateArchitecture(multiServerNoLb, {
+    incomingRps: 5000,
+    durationSeconds: 60,
+    serverCapacityRps: 500,
+    serverInstances: 1,
+    databaseCapacityQps: 100000,
+    cacheHitRatePercent: 0,
+    queriesPerRequest: 1
+  });
+
+  assert.equal(result.success, true);
+  if (!result.success) return;
+  assert.equal(result.results.bottleneck, 'Application server fleet');
+  // appServer utilization is 100%, so latency penalty must reflect 100% bottleneck utilization (capped at 2580ms)
+  assert.equal(result.results.estimatedP95LatencyMs, 2580);
+  assert.equal(result.results.warnings.length, 1);
+  assert.match(result.results.warnings[0], /load balancer/i);
 });
 
 test('models NoSQL stores and reports backlog separately from rejected requests', () => {
