@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Eye, EyeOff, Lock, Mail, Sparkles, User } from "lucide-react"
+import { Eye, EyeOff, Lock, Mail, Moon, Sun, User } from "lucide-react"
 import { Button, Input } from "../../components/ui"
 import { useAuth } from "../../hooks/useAuth"
 import {
@@ -10,7 +10,11 @@ import {
   validatePassword,
 } from "../../utils/validation"
 
-export function LoginPage({ onNavigateToSignup }: { onNavigateToSignup: () => void }) {
+export function LoginPage({ onNavigateToSignup, theme, onToggleTheme }: {
+  onNavigateToSignup: () => void
+  theme: "light" | "dark" | "system"
+  onToggleTheme: () => void
+}) {
   const { login, isLoading, error, clearError } = useAuth()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -42,9 +46,18 @@ export function LoginPage({ onNavigateToSignup }: { onNavigateToSignup: () => vo
   return (
     <div className="auth-page">
       <div className="auth-card">
+        <button
+          type="button"
+          className="auth-theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
         <div className="auth-brand">
           <span className="brand-mark">
-            <Sparkles size={20} />
+            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>
@@ -128,7 +141,11 @@ export function LoginPage({ onNavigateToSignup }: { onNavigateToSignup: () => vo
   )
 }
 
-export function SignupPage({ onNavigateToLogin }: { onNavigateToLogin: () => void }) {
+export function SignupPage({ onNavigateToLogin, theme, onToggleTheme }: {
+  onNavigateToLogin: () => void
+  theme: "light" | "dark" | "system"
+  onToggleTheme: () => void
+}) {
   const { signUp, isLoading, error, clearError } = useAuth()
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -167,9 +184,18 @@ export function SignupPage({ onNavigateToLogin }: { onNavigateToLogin: () => voi
   return (
     <div className="auth-page">
       <div className="auth-card">
+        <button
+          type="button"
+          className="auth-theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
         <div className="auth-brand">
           <span className="brand-mark">
-            <Sparkles size={20} />
+            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>

@@ -3,6 +3,7 @@
 .auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f8fafc; padding: 24px; }
 .auth-card { width: 100%; max-width: 420px; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 36px 36px 32px; box-shadow: 0 8px 32px #0f172a0d; }
 .auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+.auth-brand .brand-mark { width: 32px; height: 32px; }
 .auth-title { font-size: 24px; letter-spacing: -.6px; font-weight: 800; margin-bottom: 6px; }
 .auth-subtitle { color: #64748b; font-size: 13px; margin-bottom: 24px; }
 .auth-alert { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 9px; font-size: 12px; margin-bottom: 16px; }
@@ -55,7 +56,7 @@
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
 .toggle-row strong { font-size: 12px; display: block; }
 .toggle-row p { font-size: 10px; color: #94a3b8; margin-top: 2px; }
-.toggle { width: 40px; height: 22px; border-radius: 20px; background: #e2e8f0; display: flex; align-items: center; padding: 2px; cursor: pointer; transition: background .2s; flex: none; }
+.toggle { width: 40px; height: 22px; border: 0; border-radius: 20px; background: #e2e8f0; display: flex; align-items: center; padding: 2px; cursor: pointer; transition: background .2s; flex: none; }
 .toggle-on { background: #4f46f5; }
 .toggle-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0005; transition: transform .2s; }
 .toggle-on .toggle-thumb { transform: translateX(18px); }

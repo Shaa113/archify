@@ -16,3 +16,14 @@
   - `npx tsc --noEmit` exited with code `0`.
   - Through Vite proxy (`http://localhost:5173/api/auth/*`): `POST /register` (`201`) sets `archify_session` `HttpOnly; SameSite=Lax`; `GET /session` returns `authenticated: true`; `POST /logout` clears `archify_session`; `GET /api/auth/me` after logout returns `401`.
   - Note: Chrome UI click-through was blocked because Chrome DevTools remote debugging was not active; verified via PowerShell `WebRequestSession` against `http://localhost:5173`.
+
+## Stage 2.5 — Circular Logo & Favicon (Done)
+- `frontend-app/src/components/layout/AppShell.tsx`: renders `.brand-mark` (`28px x 28px`, `border-radius: 50%`, `display: grid; place-items: center; flex-shrink: 0`) containing `/logo.jpg` (`object-fit: cover`) next to `<strong>Archify</strong>` (at `<= 800px`, `.brand strong` hides so only the circular mark displays).
+- `frontend-app/src/features/auth/AuthPages.tsx`: both `LoginPage` and `SignupPage` render `.auth-brand` with a `32px x 32px` circular `.brand-mark` containing `/logo.jpg` (`object-fit: cover`) aligned with `<strong>Archify</strong>`.
+- `frontend-app/src/index.css`, `frontend-app/src/auth-settings.css`, `frontend-app/src/theme.css`: updated `.brand-mark` and `.brand-mark-img` circular styles, subtler shadow (`0 3px 10px #4f46f526`), and removed old oversized `.brand-logo` / `.auth-logo` rules.
+- `frontend-app/index.html`: added `<link rel="icon" type="image/jpeg" href="/logo.jpg" />`.
+- Verified:
+  - `npx tsc --noEmit` exited with `0`.
+  - `npm run build` (`vite build`) succeeded in `7.48s` (`exit 0`).
+  - `http://localhost:5173/logo.jpg` returned HTTP `200` (`274938` bytes), and `http://localhost:5173/` includes the `/logo.jpg` favicon link.
+  - Note: visual screenshots were not captured because Chrome DevTools remote debugging was not active on this machine.

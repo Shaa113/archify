@@ -8,12 +8,11 @@ import {
   Route,
   LayoutDashboard,
   Library,
-  Menu,
   LogOut,
   ScanSearch,
-  Search,
   Settings,
-  Sparkles,
+  Moon,
+  Sun,
   Workflow,
 } from "lucide-react"
 import type { Page } from "../../App"
@@ -35,10 +34,14 @@ export function AppShell({
   page,
   onNavigate,
   children,
+  theme,
+  onToggleTheme,
 }: {
   page: Page
   onNavigate: (page: Page) => void
   children: ReactNode
+  theme: "light" | "dark" | "system"
+  onToggleTheme: () => void
 }) {
   const { user, logout } = useAuth()
   const label = nav.find((item) => item.id === page)?.label || "Settings"
@@ -49,19 +52,23 @@ export function AppShell({
   return (
     <div className="app-shell">
       <aside className="sidebar">
+        {/* Logo */}
         <div className="brand">
           <span className="brand-mark">
-            <Sparkles size={19} />
+            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>
+
         <button className="workspace-button">
           <span className="workspace-avatar">{initials.charAt(0)}</span>
           <span>
-            <small>Workspace</small>{displayName.split(" ")[0]}&apos;s workspace
+            <small>Workspace</small>
+            {displayName.split(" ")[0]}&apos;s workspace
           </span>
           <ChevronsUpDown size={15} />
         </button>
+
         <nav className="main-nav" aria-label="Main navigation">
           <p className="nav-label">Workspace</p>
           {nav.map(({ id, label: itemLabel, icon: Icon }) => (
@@ -75,26 +82,19 @@ export function AppShell({
             </button>
           ))}
         </nav>
+
         <div className="sidebar-bottom">
           <button className="nav-item" onClick={() => onNavigate("settings")}>
             <Settings size={18} />
             <span>Settings</span>
           </button>
-          <div className="upgrade-card">
-            <Sparkles size={18} />
-            <strong>Build with confidence</strong>
-            <p>Validate ideas before you ship.</p>
-          </div>
+
           <div className="profile-row">
-            <span className="avatar">AM</span>
             <span className="avatar">{initials}</span>
             <span>
-              <strong>Alex Morgan</strong>
-              <small>alex@novalabs.dev</small>
               <strong>{displayName}</strong>
               <small>{displayEmail}</small>
             </span>
-            <Menu size={16} />
             <button
               className="icon-btn"
               aria-label="Sign out"
@@ -107,25 +107,21 @@ export function AppShell({
           </div>
         </div>
       </aside>
+
       <div className="app-main">
         <header className="topbar">
           <div className="breadcrumbs">
-            <span>Nova Labs</span>
-            <span>{displayName.split(" ")[0]}&apos;s workspace</span>
+            <span>Archify</span>
             <b>/</b>
             <strong>{label}</strong>
           </div>
           <div className="topbar-actions">
-            <label className="search-box">
-              <Search size={16} />
-              <input placeholder="Search anything…" />
-              <kbd>⌘ K</kbd>
-            </label>
+            <IconButton label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={onToggleTheme}>
+              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </IconButton>
             <IconButton label="Notifications">
               <Bell size={18} />
-              <span className="notification-dot" />
             </IconButton>
-            <span className="avatar small">AM</span>
             <button
               className="avatar small"
               title={displayName}
