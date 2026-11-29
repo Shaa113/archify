@@ -1,4 +1,4 @@
-export type ArchitectureComponentType = "dns" | "cdn" | "apiGateway" | "rateLimiter" | "loadBalancer" | "appServer" | "worker" | "redis" | "database" | "objectStorage" | "kafka" | "queue" | "monitoring" | "logging"
+export type ArchitectureComponentType = "client" | "dns" | "cdn" | "apiGateway" | "rateLimiter" | "loadBalancer" | "appServer" | "worker" | "redis" | "database" | "nosql" | "objectStorage" | "kafka" | "queue" | "monitoring" | "logging"
 
 export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 

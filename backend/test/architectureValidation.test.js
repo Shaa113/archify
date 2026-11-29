@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { architectureSchema } from '../src/services/architectureValidation.js';
+import { architectureSchema } from '../src/modules/architecture/architectureValidation.js';
 
 const validArchitecture = {
   name: 'Round trip',

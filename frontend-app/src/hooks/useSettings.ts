@@ -1,12 +1,5 @@
-/**
- * useSettings.ts
- * ─────────────────────────────────────────────────────────────────────────────
- * Manages client-side UI preferences persisted in localStorage.
- * Settings that need to follow the user across devices should be persisted
- * on the backend (Phase 4) once the API is integrated.
- */
-
 import { useCallback, useEffect, useState } from "react"
+import { apiRequest } from "../services/apiClient"
 
 export interface Settings {
   theme: "light" | "dark" | "system"
@@ -17,10 +10,12 @@ export interface Settings {
   simulationNotifications: boolean
 }
 
-const SETTINGS_KEY = "archify_settings"
+// Only theme is cached in localStorage so index.html can apply it before React mounts
+// (preventing a flash of the wrong theme). All account preferences live in MongoDB.
+const THEME_CACHE_KEY = "archify_settings"
 
 const defaults: Settings = {
-  theme: "light",
+  theme: "system",
   compactSidebar: false,
   defaultSimulationRps: 2500,
   emailNotifications: true,
@@ -28,48 +23,85 @@ const defaults: Settings = {
   simulationNotifications: true,
 }
 
-function loadSettings(): Settings {
+function loadCachedTheme(): Settings["theme"] {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY)
-    return raw ? { ...defaults, ...(JSON.parse(raw) as Partial<Settings>) } : defaults
-  } catch {
-    return defaults
-  }
-}
-
-function saveSettings(s: Settings) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
-}
-
-export function useSettings() {
-  const [settings, setSettingsState] = useState<Settings>(loadSettings)
-
-  // Apply theme whenever it changes
-  useEffect(() => {
-    const root = document.documentElement
-    if (settings.theme === "dark") {
-      root.classList.add("dark")
-    } else if (settings.theme === "light") {
-      root.classList.remove("dark")
-    } else {
-      // system
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches
-      prefersDark ? root.classList.add("dark") : root.classList.remove("dark")
+    const raw = localStorage.getItem(THEME_CACHE_KEY)
+    const parsed = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    if (parsed.theme === "light" || parsed.theme === "dark" || parsed.theme === "system") {
+      return parsed.theme
     }
+  } catch {
+    // Ignore storage parse error
+  }
+  return defaults.theme
+}
+
+function cacheTheme(theme: Settings["theme"]) {
+  localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ theme }))
+}
+
+export function useSettings(isAuthenticated = false) {
+  const [settings, setSettingsState] = useState<Settings>(() => ({
+    ...defaults,
+    theme: loadCachedTheme(),
+  }))
+  const [syncError, setSyncError] = useState("")
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
+    const applyTheme = () => {
+      const dark = settings.theme === "dark" || (settings.theme === "system" && media.matches)
+      document.documentElement.classList.toggle("dark", dark)
+    }
+    applyTheme()
+    media.addEventListener("change", applyTheme)
+    return () => media.removeEventListener("change", applyTheme)
   }, [settings.theme])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    let active = true
+    apiRequest<{ preferences: Partial<Settings> }>("/api/auth/preferences")
+      .then(({ preferences }) => {
+        if (!active) return
+        setSettingsState((current) => {
+          const next = { ...current, ...preferences }
+          cacheTheme(next.theme)
+          return next
+        })
+        setSyncError("")
+      })
+      .catch(() => {
+        if (active) setSyncError("Account preferences could not be loaded from the backend.")
+      })
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettingsState((current) => {
       const next = { ...current, ...patch }
-      saveSettings(next)
+      if (patch.theme) cacheTheme(next.theme)
       return next
     })
-  }, [])
+    if (isAuthenticated) {
+      const { compactSidebar: _compactSidebar, ...accountPreferences } = patch
+      if (Object.keys(accountPreferences).length) {
+        apiRequest("/api/auth/preferences", {
+          method: "PATCH",
+          body: JSON.stringify(accountPreferences),
+        })
+          .then(() => setSyncError(""))
+          .catch(() => setSyncError("Failed to save preferences to your account."))
+      }
+    }
+  }, [isAuthenticated])
 
   const resetSettings = useCallback(() => {
-    saveSettings(defaults)
+    cacheTheme(defaults.theme)
     setSettingsState(defaults)
   }, [])
 
-  return { settings, updateSettings, resetSettings }
+  return { settings, updateSettings, resetSettings, syncError }
 }

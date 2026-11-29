@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type DragEvent,
 } from "react"
@@ -45,12 +46,19 @@ import {
   Settings2,
   Trash2,
   Undo2,
+  UserRound,
   Zap,
 } from "lucide-react"
 import type { Page } from "../../App"
 import { Badge, Button, IconButton, Input, Select } from "../../components/ui"
 import type { ArchitectureComponentType } from "../../types"
 import type { AnalyzerFinding } from "../analyzer/types"
+import {
+  deleteArchitecture,
+  getArchitecture,
+  saveArchitecture,
+} from "../../services/architectureService"
+import type { ArchitectureStarter } from "../problems/problemTypes"
 
 type ArchitectureNodeData = {
   label: string
@@ -61,6 +69,10 @@ type ArchitectureNodeData = {
 }
 
 const library = [
+  {
+    category: "Entry",
+    items: [["Client", "client", UserRound]],
+  },
   {
     category: "Networking",
     items: [
@@ -83,6 +95,7 @@ const library = [
     items: [
       ["Redis Cache", "redis", Box],
       ["SQL Database", "database", Database],
+      ["NoSQL Database", "nosql", Database],
       ["Object Storage", "objectStorage", HardDrive],
     ],
   },
@@ -96,12 +109,14 @@ const library = [
 ] as const
 
 const colors: Record<string, string> = {
+  Entry: "blue",
   Networking: "blue",
   Compute: "violet",
   Storage: "teal",
   Messaging: "amber",
 }
 const summaries: Record<ArchitectureComponentType, string> = {
+  client: "Web or mobile client",
   dns: "Geo routing",
   cdn: "Global edge cache",
   apiGateway: "JWT · 1,000 rpm",
@@ -111,6 +126,7 @@ const summaries: Record<ArchitectureComponentType, string> = {
   worker: "Concurrency 10",
   redis: "8 GB · 85% hit",
   database: "PostgreSQL · 500 GB",
+  nosql: "Document store · partitioned",
   objectStorage: "Standard tier",
   kafka: "3 brokers",
   queue: "At-least-once",
@@ -118,83 +134,27 @@ const summaries: Record<ArchitectureComponentType, string> = {
   logging: "30 day retention",
 }
 
-const initialNodes = [
-  {
-    id: "1",
-    position: { x: 80, y: 90 },
-    data: {
-      label: "Public DNS",
-      type: "dns",
-      summary: "Geo routing",
-      color: "blue",
-    },
-    type: "archify",
-  },
-  {
-    id: "2",
-    position: { x: 340, y: 90 },
-    data: {
-      label: "API Gateway",
-      type: "apiGateway",
-      summary: "JWT · 1,000 rpm",
-      color: "blue",
-    },
-    type: "archify",
-  },
-  {
-    id: "3",
-    position: { x: 620, y: 20 },
-    data: {
-      label: "App Server A",
-      type: "appServer",
-      summary: "4 instances · 2 vCPU",
-      color: "violet",
-    },
-    type: "archify",
-  },
-  {
-    id: "4",
-    position: { x: 620, y: 180 },
-    data: {
-      label: "Redis Cache",
-      type: "redis",
-      summary: "8 GB · 85% hit",
-      color: "teal",
-    },
-    type: "archify",
-  },
-  {
-    id: "5",
-    position: { x: 890, y: 100 },
-    data: {
-      label: "Primary Database",
-      type: "database",
-      summary: "PostgreSQL · 500 GB",
-      color: "teal",
-    },
-    type: "archify",
-  },
-] as any[]
+const configDefaults: Partial<Record<ArchitectureComponentType, Record<string, string | number>>> = {
+  apiGateway: { routePath: "/api/*", method: "ANY", targetUrl: "http://app-service:3000", authentication: "JWT", rateLimit: 1000 },
+  appServer: { instances: 4, capacityRps: 800, vCpu: 2, memoryGb: 4 },
+  database: { capacityQps: 1800, capacityGb: 500, maxConnections: 200 },
+  nosql: { capacityQps: 2500, capacityGb: 500, maxConnections: 500 },
+  redis: { cacheHitRatePercent: 85, capacityGb: 8, maxConnections: 200 },
+  queue: { maxDepth: 100000, delivery: "At-least-once" },
+  kafka: { brokers: 3, partitions: 6 },
+}
 
-const initialEdges = [
-  { id: "e1", source: "1", target: "2" },
-  { id: "e2", source: "2", target: "3" },
-  { id: "e3", source: "2", target: "4" },
-  { id: "e4", source: "3", target: "5" },
-  { id: "e5", source: "4", target: "5" },
-].map((edge) => ({
-  ...edge,
-  type: "smoothstep",
-  animated: true,
-  markerEnd: { type: MarkerType.ArrowClosed },
-  style: { stroke: "#6366f1", strokeWidth: 2 },
-}))
+const getDefaultConfig = (type: ArchitectureComponentType) => ({
+  ...(configDefaults[type] ?? {}),
+})
 
 function ArchifyNode({ data, selected }: NodeProps) {
   const node = data as ArchitectureNodeData
   const Icon =
-    node.type === "database"
+    node.type === "database" || node.type === "nosql"
       ? Database
+      : node.type === "client"
+        ? UserRound
       : node.type === "redis"
         ? Box
         : node.type === "appServer"
@@ -225,22 +185,180 @@ function StudioCanvas({
   onNavigate,
   analysisFinding,
   onClearFinding,
+  architectureId,
+  onArchitectureSaved,
+  starter,
 }: {
   onNavigate: (page: Page) => void
   analysisFinding: AnalyzerFinding | null
   onClearFinding: () => void
+  architectureId: string | null
+  onArchitectureSaved: (id: string) => void
+  starter: ArchitectureStarter | null
 }) {
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
+  const [nodes, setNodes, onNodesChange] = useNodesState<any>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<any>([])
   const [query, setQuery] = useState("")
   const [saved, setSaved] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [confirmAction, setConfirmAction] = useState<"clear" | "delete" | null>(null)
+  const [name, setName] = useState("Untitled architecture")
+  const [description, setDescription] = useState("")
+  const [loadError, setLoadError] = useState("")
+  const [isLoading, setIsLoading] = useState(Boolean(architectureId))
   const { screenToFlowPosition, setCenter } = useReactFlow()
   const [showOverlay, setShowOverlay] = useState(Boolean(analysisFinding))
   const selected = nodes.find((node) => node.selected)
   const nodeTypes = useMemo(() => ({ archify: ArchifyNode }), [])
+  const nodesRef = useRef<any[]>(nodes)
+  const edgesRef = useRef<any[]>(edges)
+  const historyRef = useRef<{ past: { nodes: any[]; edges: any[]; fingerprint: string }[]; future: { nodes: any[]; edges: any[]; fingerprint: string }[] }>({ past: [], future: [] })
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const isDraggingNode = useRef(false)
+  const isApplyingHistory = useRef(false)
+  nodesRef.current = nodes
+  edgesRef.current = edges
+
+  function recordHistory() {
+    const graph = { nodes: nodesRef.current, edges: edgesRef.current }
+    const fingerprint = JSON.stringify(graph)
+    const history = historyRef.current
+    if (history.past.at(-1)?.fingerprint !== fingerprint) {
+      history.past.push({ nodes: [...graph.nodes], edges: [...graph.edges], fingerprint })
+      if (history.past.length > 50) history.past.shift()
+    }
+    history.future = []
+    setHistoryVersion((version) => version + 1)
+  }
+
+  function applyHistory(target: "past" | "future") {
+    const source = historyRef.current[target]
+    const snapshot = source.pop()
+    if (!snapshot) return
+    const currentGraph = { nodes: [...nodesRef.current], edges: [...edgesRef.current] }
+    const opposite = target === "past" ? "future" : "past"
+    historyRef.current[opposite].push({
+      ...currentGraph,
+      fingerprint: JSON.stringify(currentGraph),
+    })
+    nodesRef.current = snapshot.nodes
+    edgesRef.current = snapshot.edges
+    isApplyingHistory.current = true
+    setNodes(snapshot.nodes)
+    setEdges(snapshot.edges)
+    setSaved(false)
+    setHistoryVersion((version) => version + 1)
+    window.setTimeout(() => { isApplyingHistory.current = false }, 0)
+  }
+
+  function undo() {
+    applyHistory("past")
+  }
+
+  function redo() {
+    applyHistory("future")
+  }
+
+  function readConfig(key: string, fallback: string | number) {
+    const config = selected?.data.config as Record<string, unknown> | undefined
+    return String(config?.[key] ?? fallback)
+  }
+
+  function updateConfig(key: string, value: string | number) {
+    if (!selected) return
+    recordHistory()
+    setNodes((current) => current.map((node) => node.id === selected.id
+      ? { ...node, data: { ...node.data, config: { ...((node.data.config as Record<string, unknown> | undefined) ?? {}), [key]: value } } }
+      : node))
+    setSaved(false)
+  }
+
+  function deleteSelected() {
+    if (!selected) return
+    recordHistory()
+    setNodes((current) => current.filter((node) => node.id !== selected.id))
+    setEdges((current) => current.filter((edge) => edge.source !== selected.id && edge.target !== selected.id))
+    setSaved(false)
+  }
 
   useEffect(() => {
-    if (!analysisFinding) return
+    function handleHistoryShortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      const target = event.target as HTMLElement
+      if (target.closest("input, textarea, select, [contenteditable='true']")) return
+      if (event.key.toLowerCase() === "z") {
+        event.preventDefault()
+        event.shiftKey ? redo() : undo()
+      } else if (event.key.toLowerCase() === "y") {
+        event.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener("keydown", handleHistoryShortcut)
+    return () => window.removeEventListener("keydown", handleHistoryShortcut)
+  })
+
+  useEffect(() => {
+    let active = true
+    if (!architectureId) {
+      historyRef.current = { past: [], future: [] }
+      setHistoryVersion((version) => version + 1)
+      setNodes(starter
+        ? starter.nodes.map((node) => ({
+            ...node,
+            data: { ...node.data, config: getDefaultConfig(node.data.type) },
+          })) as any[]
+        : [])
+      setEdges(starter ? starter.edges.map((edge) => ({
+        ...edge,
+        type: "smoothstep",
+        animated: true,
+        markerEnd: { type: MarkerType.ArrowClosed },
+        style: { stroke: "#0f766e", strokeWidth: 2 },
+      })) : [])
+      setName(starter?.title ?? "Untitled architecture")
+      setDescription(starter?.description ?? "")
+      setSaved(!starter)
+      setConfirmAction(null)
+      setLoadError("")
+      setIsLoading(false)
+      return () => {
+        active = false
+      }
+    }
+
+    setIsLoading(true)
+    setLoadError("")
+    setNodes([])
+    setEdges([])
+    setSaved(false)
+    historyRef.current = { past: [], future: [] }
+    setHistoryVersion((version) => version + 1)
+    getArchitecture(architectureId)
+      .then((architecture) => {
+        if (!active) return
+        setName(architecture.name)
+        setDescription(architecture.description)
+        setNodes(architecture.nodes as any[])
+        setEdges(architecture.edges as any[])
+        setSaved(true)
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setLoadError(cause instanceof Error ? cause.message : "Could not load this architecture.")
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [architectureId, setEdges, setNodes, starter])
+
+  useEffect(() => {
+    if (!analysisFinding || isLoading || !nodes.length) return
     const affectedId = analysisFinding.componentIds[0]
     const target = nodes.find((node) => node.id === affectedId)
     if (!target) return
@@ -264,31 +382,24 @@ function StudioCanvas({
         }),
       80,
     )
-  }, [analysisFinding])
+  }, [analysisFinding, isLoading, nodes.length])
 
   function toggleOverlay() {
     const next = !showOverlay
     setShowOverlay(next)
-    setNodes((current) =>
-      current.map((node) => ({
-        ...node,
-        data: {
-          ...node.data,
-          analysisSeverity: next
-            ? node.id === "5"
-              ? "warning"
-              : node.id === "3"
-                ? "error"
-                : node.id === "4"
-                  ? "passed"
-                  : undefined
-            : undefined,
-        },
-      })),
-    )
+    setNodes((current) => current.map((node) => ({
+      ...node,
+      data: {
+        ...node.data,
+        analysisSeverity: next && analysisFinding?.componentIds.includes(node.id)
+          ? analysisFinding.severity
+          : undefined,
+      },
+    })))
   }
   const onConnect = useCallback(
-    (connection: Connection) =>
+    (connection: Connection) => {
+      recordHistory()
       setEdges((eds) =>
         addEdge(
           {
@@ -299,9 +410,48 @@ function StudioCanvas({
           },
           eds,
         ),
-      ),
+      )
+      setSaved(false)
+    },
     [setEdges],
   )
+
+  async function handleSave() {
+    if (!name.trim()) {
+      setLoadError("Architecture name is required before saving.")
+      return
+    }
+    setLoadError("")
+    setIsSaving(true)
+    try {
+      const architecture = await saveArchitecture(
+        { name: name.trim(), description, nodes, edges },
+        architectureId ?? undefined,
+      )
+      onArchitectureSaved(architecture._id)
+      setName(architecture.name)
+      setSaved(true)
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : "Could not save this architecture.")
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function handleDeleteArchitecture() {
+    if (!architectureId) return
+    setLoadError("")
+    setIsSaving(true)
+    try {
+      await deleteArchitecture(architectureId)
+      setConfirmAction(null)
+      onNavigate("architectures")
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : "Could not delete this architecture.")
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   function onDrop(event: DragEvent) {
     event.preventDefault()
@@ -312,6 +462,7 @@ function StudioCanvas({
       x: event.clientX,
       y: event.clientY,
     })
+    recordHistory()
     setNodes((current) => [
       ...current,
       {
@@ -323,6 +474,7 @@ function StudioCanvas({
           type: item.type,
           summary: summaries[(item.type as ArchitectureComponentType)],
           color: item.color,
+          config: getDefaultConfig(item.type as ArchitectureComponentType),
         },
       },
     ])
@@ -331,6 +483,7 @@ function StudioCanvas({
 
   function updateSelected(key: string, value: string) {
     if (!selected) return
+    recordHistory()
     setNodes((current) =>
       current.map((node) =>
         node.id === selected.id
@@ -341,6 +494,18 @@ function StudioCanvas({
     setSaved(false)
   }
 
+  function clearDesign() {
+    setConfirmAction("clear")
+  }
+
+  function confirmClearDesign() {
+    recordHistory()
+    setNodes([])
+    setEdges([])
+    setSaved(false)
+    setConfirmAction(null)
+  }
+
   return (
     <div className="studio-shell">
       <div className="studio-toolbar">
@@ -349,24 +514,51 @@ function StudioCanvas({
             <ChevronLeft size={18} />
           </IconButton>
           <span>
-            <strong>Commerce Platform v2</strong>
+            <input
+              aria-label="Architecture name"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setSaved(false)
+              }}
+              className="studio-name-input"
+            />
             <small>
               <span className="live-dot" />
-              {saved ? "All changes saved" : "Unsaved changes"}
+              {isLoading
+                ? "Loading architecture…"
+                : isSaving
+                  ? "Saving…"
+                  : loadError
+                    ? "Action failed"
+                    : saved
+                      ? "All changes saved"
+                      : "Unsaved changes"}
             </small>
           </span>
         </div>
-        <div className="toolbar-center">
-          <IconButton label="Undo">
+        <div className="toolbar-center" data-history-revision={historyVersion}>
+          <IconButton label="Undo" onClick={undo} disabled={!historyRef.current.past.length}>
             <Undo2 size={17} />
           </IconButton>
-          <IconButton label="Redo">
+          <IconButton label="Redo" onClick={redo} disabled={!historyRef.current.future.length}>
             <Redo2 size={17} />
           </IconButton>
-          <span />
-          <Button variant="secondary" onClick={() => setSaved(true)}>
+          <IconButton label="Clear canvas" onClick={clearDesign} disabled={(!nodes.length && !edges.length) || isSaving}>
+            <Trash2 size={16} />
+          </IconButton>
+          {architectureId && (
+            <Button
+              variant="danger"
+              onClick={() => setConfirmAction("delete")}
+              disabled={isLoading || isSaving}
+            >
+              Delete
+            </Button>
+          )}
+          <Button variant="secondary" onClick={handleSave} disabled={isLoading || isSaving}>
             <Save size={16} />
-            Save
+            {isSaving ? "Saving…" : "Save"}
           </Button>
         </div>
         <div className="toolbar-actions">
@@ -384,6 +576,25 @@ function StudioCanvas({
           </Button>
         </div>
       </div>
+      {starter && (
+        <section className="studio-brief">
+          <div>
+            <Badge tone="blue">Design challenge</Badge>
+            <h2>{starter.title}</h2>
+            <p>{starter.description}</p>
+          </div>
+          <div>
+            <strong>Workload</strong>
+            <p>{starter.workload}</p>
+          </div>
+          <details>
+            <summary>Requirements and objectives</summary>
+            <p><strong>Objectives:</strong> {starter.objectives.join(" · ")}</p>
+            <p><strong>Functional:</strong> {starter.functionalRequirements.join(" · ")}</p>
+            <p><strong>Non-functional:</strong> {starter.nonFunctionalRequirements.join(" · ")}</p>
+          </details>
+        </section>
+      )}
       <div className="studio-workspace">
         <aside className="component-library">
           <div className="panel-heading">
@@ -395,7 +606,7 @@ function StudioCanvas({
           </div>
           <label className="panel-search">
             <Search size={15} />
-            <input
+              <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search components"
@@ -446,9 +657,46 @@ function StudioCanvas({
           onDrop={onDrop}
           onDragOver={(event) => event.preventDefault()}
         >
+          {loadError && <p className="canvas-error" role="alert">{loadError}</p>}
+          {isLoading && <p className="canvas-loading">Loading architecture…</p>}
+          {confirmAction && (
+            <div className="canvas-finding canvas-warning" role="alertdialog" aria-label="Confirm action">
+              <div>
+                <strong>
+                  {confirmAction === "delete"
+                    ? "Delete this saved architecture?"
+                    : "Clear all components from canvas?"}
+                </strong>
+                <p>
+                  {confirmAction === "delete"
+                    ? "This permanently removes the architecture from your database."
+                    : "You can still undo or avoid saving if you change your mind."}
+                </p>
+              </div>
+              <Button
+                variant="danger"
+                disabled={isSaving}
+                onClick={() =>
+                  confirmAction === "delete" ? void handleDeleteArchitecture() : confirmClearDesign()
+                }
+              >
+                {confirmAction === "delete" ? (isSaving ? "Deleting…" : "Delete") : "Clear"}
+              </Button>
+              <Button variant="secondary" disabled={isSaving} onClick={() => setConfirmAction(null)}>
+                Cancel
+              </Button>
+            </div>
+          )}
+          {!isLoading && !nodes.length && (
+            <div className="empty-state" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4 }}>
+              <span className="empty-icon"><Server size={24} /></span>
+              <h2>Empty architecture canvas</h2>
+              <p>Drag components from the left palette onto the canvas, connect them, and click Save.</p>
+            </div>
+          )}
           <div className="canvas-badge">
             <span className="live-dot" />
-            Live architecture · 5 services
+            Design graph · {nodes.length} components
           </div>
           <label className="analysis-overlay-toggle">
             <input
@@ -485,9 +733,22 @@ function StudioCanvas({
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
+            onNodesChange={(changes) => {
+              if (!isApplyingHistory.current && changes.some((change) => change.type === "remove" || (change.type === "position" && !isDraggingNode.current))) recordHistory()
+              onNodesChange(changes)
+              if (changes.some((change) => change.type !== "select")) setSaved(false)
+            }}
+            onEdgesChange={(changes) => {
+              if (!isApplyingHistory.current && changes.some((change) => change.type === "remove")) recordHistory()
+              onEdgesChange(changes)
+              if (changes.length) setSaved(false)
+            }}
             onConnect={onConnect}
+            onNodeDragStart={() => {
+              isDraggingNode.current = true
+              recordHistory()
+            }}
+            onNodeDragStop={() => { isDraggingNode.current = false }}
             nodeTypes={nodeTypes}
             fitView
             deleteKeyCode={["Backspace", "Delete"]}
@@ -521,6 +782,16 @@ function StudioCanvas({
             </div>
             <Settings2 size={17} />
           </div>
+          <div className="inspector-form">
+            <Input
+              label="Design description"
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value)
+                setSaved(false)
+              }}
+            />
+          </div>
           {selected ? (
             <div className="inspector-form">
               <div className={`selected-summary ${selected.data.color}`}>
@@ -531,7 +802,7 @@ function StudioCanvas({
                   <strong>{String(selected.data.label)}</strong>
                   <small>{String(selected.data.type)}</small>
                 </div>
-                <Badge tone="green">Healthy</Badge>
+                <Badge tone="blue">Configured</Badge>
               </div>
               <Input
                 label="Component name"
@@ -542,62 +813,65 @@ function StudioCanvas({
               />
               {selected.data.type === "apiGateway" && (
                 <>
-                  <Input label="Route path" defaultValue="/api/*" />
-                  <Select label="HTTP method" defaultValue="ANY">
+                  <Input label="Route path" value={readConfig("routePath", "/api/*")} onChange={(event) => updateConfig("routePath", event.target.value)} />
+                  <Select label="HTTP method" value={readConfig("method", "ANY")} onChange={(event) => updateConfig("method", event.target.value)}>
                     <option>ANY</option>
                     <option>GET</option>
                     <option>POST</option>
                   </Select>
                   <Input
                     label="Target service URL"
-                    defaultValue="http://app-service:3000"
+                    value={readConfig("targetUrl", "http://app-service:3000")}
+                    onChange={(event) => updateConfig("targetUrl", event.target.value)}
                   />
-                  <Select label="Authentication" defaultValue="JWT">
+                  <Select label="Authentication" value={readConfig("authentication", "JWT")} onChange={(event) => updateConfig("authentication", event.target.value)}>
                     <option>JWT</option>
                     <option>API Key</option>
                     <option>None</option>
                   </Select>
                   <Input
                     label="Rate limit (req/min)"
-                    defaultValue="1000"
+                    value={readConfig("rateLimit", 1000)}
                     type="number"
+                    onChange={(event) => updateConfig("rateLimit", Number(event.target.value))}
                   />
                 </>
               )}
               {selected.data.type === "appServer" && (
                 <>
-                  <Input label="Instances" defaultValue="4" type="number" />
-                  <Input
-                    label="vCPU per instance"
-                    defaultValue="2"
-                    type="number"
-                  />
-                  <Input label="Memory (GB)" defaultValue="4" type="number" />
+                  <Input label="Instances" value={readConfig("instances", 4)} type="number" onChange={(event) => updateConfig("instances", Number(event.target.value))} />
+                  <Input label="Capacity (requests/sec per instance)" value={readConfig("capacityRps", 800)} type="number" onChange={(event) => updateConfig("capacityRps", Number(event.target.value))} />
+                  <Input label="vCPU per instance" value={readConfig("vCpu", 2)} type="number" onChange={(event) => updateConfig("vCpu", Number(event.target.value))} />
+                  <Input label="Memory (GB)" value={readConfig("memoryGb", 4)} type="number" onChange={(event) => updateConfig("memoryGb", Number(event.target.value))} />
                 </>
               )}
-              {(selected.data.type === "database" ||
-                selected.data.type === "redis") && (
+              {(selected.data.type === "database" || selected.data.type === "nosql" || selected.data.type === "redis") && (
                 <>
-                  <Input
-                    label="Capacity (GB)"
-                    defaultValue={selected.data.type === "redis" ? "8" : "500"}
-                    type="number"
-                  />
-                  <Input
-                    label="Max connections"
-                    defaultValue="200"
-                    type="number"
-                  />
+                  <Input label="Capacity (GB)" value={readConfig("capacityGb", selected.data.type === "redis" ? 8 : 500)} type="number" onChange={(event) => updateConfig("capacityGb", Number(event.target.value))} />
+                  <Input label="Max connections" value={readConfig("maxConnections", 200)} type="number" onChange={(event) => updateConfig("maxConnections", Number(event.target.value))} />
+                  {selected.data.type === "redis" ? (
+                    <Input label="Cache hit rate (%)" value={readConfig("cacheHitRatePercent", 85)} type="number" min="0" max="100" onChange={(event) => updateConfig("cacheHitRatePercent", Number(event.target.value))} />
+                  ) : (
+                    <Input label="Query capacity per second" value={readConfig("capacityQps", selected.data.type === "nosql" ? 2500 : 1800)} type="number" onChange={(event) => updateConfig("capacityQps", Number(event.target.value))} />
+                  )}
+                </>
+              )}
+              {(selected.data.type === "queue" || selected.data.type === "kafka") && (
+                <>
+                  <Input label={selected.data.type === "queue" ? "Maximum queue depth" : "Broker count"} value={readConfig(selected.data.type === "queue" ? "maxDepth" : "brokers", selected.data.type === "queue" ? 100000 : 3)} type="number" onChange={(event) => updateConfig(selected.data.type === "queue" ? "maxDepth" : "brokers", Number(event.target.value))} />
+                  {selected.data.type === "queue" ? (
+                    <Select label="Delivery guarantee" value={readConfig("delivery", "At-least-once")} onChange={(event) => updateConfig("delivery", event.target.value)}>
+                      <option>At-most-once</option><option>At-least-once</option><option>Exactly-once</option>
+                    </Select>
+                  ) : (
+                    <Input label="Partitions" value={readConfig("partitions", 6)} type="number" onChange={(event) => updateConfig("partitions", Number(event.target.value))} />
+                  )}
                 </>
               )}
               <div className="inspector-actions">
                 <Button
                   variant="danger"
-                  onClick={() =>
-                    setNodes((current) =>
-                      current.filter((node) => node.id !== selected.id),
-                    )
-                  }
+                    onClick={deleteSelected}
                 >
                   <Trash2 size={15} />
                   Delete component
@@ -618,12 +892,9 @@ function StudioCanvas({
         </aside>
       </div>
       <div className="statusbar">
-        <span>
-          <span className="status-dot" />
-          Architecture connected
-        </span>
-        <span>5 components · 5 connections</span>
-        <span>Autosave on</span>
+        <span><span className="status-dot" />Design workspace ready</span>
+        <span>{nodes.length} components · {edges.length} connections</span>
+        <span>{saved ? "Saved to account" : "Manual save required"}</span>
       </div>
     </div>
   )
@@ -633,10 +904,16 @@ export function ArchitectureStudio({
   onNavigate,
   analysisFinding,
   onClearFinding,
+  architectureId,
+  onArchitectureSaved,
+  starter,
 }: {
   onNavigate: (page: Page) => void
   analysisFinding: AnalyzerFinding | null
   onClearFinding: () => void
+  architectureId: string | null
+  onArchitectureSaved: (id: string) => void
+  starter: ArchitectureStarter | null
 }) {
   return (
     <ReactFlowProvider>
@@ -644,6 +921,9 @@ export function ArchitectureStudio({
         onNavigate={onNavigate}
         analysisFinding={analysisFinding}
         onClearFinding={onClearFinding}
+        architectureId={architectureId}
+        onArchitectureSaved={onArchitectureSaved}
+        starter={starter}
       />
     </ReactFlowProvider>
   )

@@ -1,0 +1,24 @@
+{
+  "name": "identity-service",
+  "version": "1.0.0",
+  "description": "Archify Identity Microservice",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.7.4",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.1"
+  }
+}

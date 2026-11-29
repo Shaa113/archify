@@ -1,59 +1,80 @@
-import {
-  ArrowRight,
-  Boxes,
-  Clock3,
-  MoreHorizontal,
-  Play,
-  Plus,
-  Sparkles,
-  Workflow,
-  Zap,
-} from "lucide-react"
+import { useEffect, useState } from "react"
+import { ArrowRight, Boxes, Clock3, MoreHorizontal, Play, Plus, ShieldCheck, Sparkles, Workflow, Zap } from "lucide-react"
 import { BlueprintGenerator } from "../generation/BlueprintGenerator"
 import type { Page } from "../../App"
-import {
-  Badge,
-  Button,
-  Card,
-  IconButton,
-  PageHeader,
-} from "../../components/ui"
+import { Badge, Button, Card, PageHeader } from "../../components/ui"
+import { useAuth } from "../../hooks/useAuth"
+import { apiRequest } from "../../services/apiClient"
+import type { ArchitectureSummary } from "../../services/architectureService"
+import type { SimulationRun } from "../../services/simulationService"
 
-const projects = [
-  {
-    name: "Commerce Platform v2",
-    type: "Microservices",
-    nodes: 14,
-    updated: "12 min ago",
-    color: "violet",
-  },
-  {
-    name: "Global URL Shortener",
-    type: "Distributed system",
-    nodes: 9,
-    updated: "Yesterday",
-    color: "cyan",
-  },
-  {
-    name: "Real-time Analytics",
-    type: "Event-driven",
-    nodes: 18,
-    updated: "3 days ago",
-    color: "teal",
-  },
-]
+interface DashboardSummary {
+  architectureCount: number
+  simulationCount: number
+  analysisCount: number
+  blueprintCount: number
+  latestSimulation: SimulationRun | null
+  latestAnalysis: {
+    id: string
+    architectureName: string
+    status: string
+    score: number
+    errors: number
+    warnings: number
+    analyzedAt: string
+  } | null
+  recentArchitectures: ArchitectureSummary[]
+  recentActivity: {
+    id: string
+    type: string
+    title: string
+    detail: string
+    createdAt: string
+  }[]
+}
 
 export function Dashboard({
   onNavigate,
+  onOpenArchitecture,
 }: {
   onNavigate: (page: Page) => void
+  onOpenArchitecture: (id: string) => void
 }) {
+  const { user } = useAuth()
+  const [summary, setSummary] = useState<DashboardSummary | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    let active = true
+    apiRequest<{ summary: DashboardSummary }>("/api/dashboard/summary")
+      .then((res) => {
+        if (active) setSummary(res.summary)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load workspace data.")
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const firstName = user?.name.split(" ")[0] ?? "there"
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+
+  const architectures = summary?.recentArchitectures ?? []
+  const activity = summary?.recentActivity ?? []
+
   return (
     <div className="dashboard">
       <PageHeader
-        eyebrow="Monday, June 16"
-        title="Good morning, Alex"
-        description="Design, test, and optimize your next system architecture."
+        eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+        title={`${greeting}, ${firstName}`}
+        description="Design, validate, simulate, and analyze your system architectures."
         actions={
           <Button onClick={() => onNavigate("studio")}>
             <Plus size={17} />
@@ -73,8 +94,7 @@ export function Dashboard({
             production-ready designs.
           </h2>
           <p>
-            Model services, validate patterns, and estimate performance before
-            writing infrastructure code.
+            Model services, validate topology, and run deterministic capacity simulations backed by MongoDB.
           </p>
           <Button variant="secondary" onClick={() => onNavigate("studio")}>
             Open Studio <ArrowRight size={16} />
@@ -89,35 +109,38 @@ export function Dashboard({
         </div>
       </section>
       <BlueprintGenerator />
+      {error && <p role="alert" className="settings-alert settings-alert-error">{error}</p>}
       <div className="stats-grid">
         <Card>
-          <span className="stat-icon blue">
-            <Boxes size={20} />
-          </span>
+          <span className="stat-icon blue"><Boxes size={20} /></span>
           <div>
             <p>Saved architectures</p>
-            <strong>12</strong>
-            <small>3 active this week</small>
+            <strong>{isLoading ? "—" : summary?.architectureCount ?? 0}</strong>
+            <small>{summary?.blueprintCount ?? 0} AI blueprints saved</small>
           </div>
         </Card>
         <Card>
-          <span className="stat-icon violet">
-            <Play size={20} />
-          </span>
+          <span className="stat-icon violet"><Play size={20} /></span>
           <div>
             <p>Simulation runs</p>
-            <strong>48</strong>
-            <small>+12 this month</small>
+            <strong>{isLoading ? "—" : summary?.simulationCount ?? 0}</strong>
+            <small>
+              {summary?.latestSimulation
+                ? `Latest: ${summary.latestSimulation.results.throughputRps.toLocaleString()} req/s`
+                : "No simulation runs yet"}
+            </small>
           </div>
         </Card>
         <Card>
-          <span className="stat-icon teal">
-            <Zap size={20} />
-          </span>
+          <span className="stat-icon teal"><ShieldCheck size={20} /></span>
           <div>
-            <p>Validation score</p>
-            <strong>94%</strong>
-            <small>Across recent projects</small>
+            <p>Latest analysis score</p>
+            <strong>{summary?.latestAnalysis ? `${summary.latestAnalysis.score}/100` : "—"}</strong>
+            <small>
+              {summary?.latestAnalysis
+                ? `${summary.latestAnalysis.architectureName} · ${summary.latestAnalysis.errors} error(s)`
+                : "Run an analysis to see status"}
+            </small>
           </div>
         </Card>
       </div>
@@ -133,27 +156,32 @@ export function Dashboard({
             </Button>
           </div>
           <div className="project-list">
-            {projects.map((project) => (
+            {architectures.map((architecture) => (
               <button
                 className="project-row"
-                key={project.name}
-                onClick={() => onNavigate("studio")}
+                key={architecture._id}
+                onClick={() => onOpenArchitecture(architecture._id)}
               >
-                <span className={`project-icon ${project.color}`}>
-                  <Workflow size={19} />
-                </span>
+                <span className="project-icon teal"><Workflow size={19} /></span>
                 <span className="project-name">
-                  <strong>{project.name}</strong>
-                  <small>{project.type}</small>
+                  <strong>{architecture.name}</strong>
+                  <small>{architecture.description || "Architecture design"}</small>
                 </span>
-                <Badge>{project.nodes} components</Badge>
+                <Badge>{architecture.nodeCount} components</Badge>
                 <span className="updated">
                   <Clock3 size={13} />
-                  {project.updated}
+                  {new Date(architecture.updatedAt).toLocaleDateString()}
                 </span>
                 <MoreHorizontal size={17} />
               </button>
             ))}
+            {!isLoading && !architectures.length && (
+              <div className="empty-state">
+                <h2>No saved architectures</h2>
+                <p>Create a design in the studio and save it to your workspace.</p>
+                <Button onClick={() => onNavigate("studio")}><Plus size={16} />Create architecture</Button>
+              </div>
+            )}
           </div>
         </Card>
         <Card>
@@ -164,50 +192,35 @@ export function Dashboard({
             </div>
           </div>
           <div className="template-list">
-            {["URL Shortener", "E-commerce Platform", "Real-time Chat"].map(
-              (name, index) => (
-                <button key={name} onClick={() => onNavigate("studio")}>
-                  <span className={`template-num n${index + 1}`}>
-                    0{index + 1}
-                  </span>
-                  <span>
-                    <strong>{name}</strong>
-                    <small>{[9, 16, 12][index]} components</small>
-                  </span>
-                  <ArrowRight size={16} />
-                </button>
-              ),
-            )}
+            <button onClick={() => onNavigate("templates")}><span className="template-num n1">01</span><span><strong>System design problems</strong><small>Browse learning scenarios</small></span><ArrowRight size={16} /></button>
+            <button onClick={() => onNavigate("studio")}><span className="template-num n2">02</span><span><strong>Blank architecture</strong><small>Start with the component library</small></span><ArrowRight size={16} /></button>
           </div>
         </Card>
         <Card className="activity-card">
           <div className="section-heading">
             <div>
               <h2>Recent activity</h2>
-              <p>Changes across your workspace</p>
+              <p>Simulations and analyses in MongoDB</p>
             </div>
           </div>
-          <div className="timeline">
-            <span />
-            <p>
-              <strong>Simulation completed</strong>
-              <small>Commerce Platform v2 · 12 min ago</small>
-            </p>
-          </div>
-          <div className="timeline">
-            <span />
-            <p>
-              <strong>3 warnings resolved</strong>
-              <small>Global URL Shortener · Yesterday</small>
-            </p>
-          </div>
-          <div className="timeline">
-            <span />
-            <p>
-              <strong>Architecture shared</strong>
-              <small>Real-time Analytics · 3 days ago</small>
-            </p>
-          </div>
+          {activity.map((item) => (
+            <div className="timeline" key={item.id}>
+              <span />
+              <p>
+                <strong>{item.title}</strong>
+                <small>{item.detail} · {new Date(item.createdAt).toLocaleString()}</small>
+              </p>
+            </div>
+          ))}
+          {!isLoading && !activity.length && (
+            <div className="timeline">
+              <span />
+              <p>
+                <strong>No activity yet</strong>
+                <small>Run a simulation or analysis to see real history here.</small>
+              </p>
+            </div>
+          )}
         </Card>
       </div>
     </div>

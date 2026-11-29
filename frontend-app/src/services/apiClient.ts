@@ -1,5 +1,4 @@
 import { env } from "../config/env"
-import { getAuthToken } from "./authToken"
 
 export class ApiError extends Error {
   constructor(
@@ -10,6 +9,22 @@ export class ApiError extends Error {
   }
 }
 
+type UnauthorizedHandler = () => void
+let unauthorizedHandler: UnauthorizedHandler | null = null
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler
+}
+
+const AUTH_CREDENTIAL_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/session",
+  "/api/auth/logout",
+  "/api/auth/password",
+  "/api/auth/account",
+])
+
 export async function apiRequest<T>(
   path: string,
   options?: RequestInit,
@@ -19,14 +34,12 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json")
   }
 
-  const token = getAuthToken()
-  if (token) headers.set("Authorization", `Bearer ${token}`)
-
   let response: Response
   try {
     response = await fetch(`${env.apiBaseUrl}${path}`, {
       ...options,
       headers,
+      credentials: "include",
     })
   } catch {
     throw new ApiError(
@@ -36,6 +49,9 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
+    if (response.status === 401 && !AUTH_CREDENTIAL_PATHS.has(path)) {
+      unauthorizedHandler?.()
+    }
     throw new ApiError(
       errorBody?.message || `Request failed with status ${response.status}.`,
       response.status,

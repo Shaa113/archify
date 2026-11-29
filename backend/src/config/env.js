@@ -11,8 +11,11 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.string().transform(Number).default('3000'),
   DATABASE_URL: z.string().url("DATABASE_URL must be a valid URL"),
-  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required"),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
+  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
 });
 
 // 2. Validate the current process.env against our schema

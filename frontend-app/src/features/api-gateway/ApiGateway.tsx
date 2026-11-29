@@ -1,86 +1,78 @@
-import { useState } from "react"
-import {
-  CheckCircle2,
-  Clock3,
-  Code2,
-  Edit3,
-  Filter,
-  Plus,
-  Route,
-  Search,
-  Send,
-  Trash2,
-  WifiOff,
-} from "lucide-react"
-import {
-  Badge,
-  Button,
-  Card,
-  Drawer,
-  IconButton,
-  Input,
-  PageHeader,
-  Select,
-  Textarea,
-} from "../../components/ui"
+import { useEffect, useState } from "react"
+import { CheckCircle2, Code2, RefreshCw, Route, Search, Send, Server, WifiOff } from "lucide-react"
+import { Badge, Button, Card, PageHeader, Textarea } from "../../components/ui"
 import { apiRequest, ApiError } from "../../services/apiClient"
-import { isApiConfigured } from "../../config/env"
-import type { GatewayRoute, RouteMethod } from "../../types"
+import type { RouteMethod } from "../../types"
 
-const demoRoutes: GatewayRoute[] = [
-  {
-    id: 1,
-    method: "GET",
-    path: "/health",
-    target: "health-service:3000",
-    auth: "None",
-    rateLimit: 300,
-    status: "Active",
-  },
-  {
-    id: 2,
-    method: "POST",
-    path: "/api/architectures",
-    target: "architecture-service:4000",
-    auth: "JWT",
-    rateLimit: 120,
-    status: "Active",
-  },
-  {
-    id: 3,
-    method: "GET",
-    path: "/api/architectures/:id",
-    target: "architecture-service:4000",
-    auth: "JWT",
-    rateLimit: 300,
-    status: "Active",
-  },
-  {
-    id: 4,
-    method: "POST",
-    path: "/api/simulations",
-    target: "simulation-service:5000",
-    auth: "API Key",
-    rateLimit: 30,
-    status: "Draft",
-  },
-]
+interface ServiceInfo {
+  name: string
+  port: number
+  prefix: string
+  role: string
+}
+
+interface ReadyCheck {
+  name: string
+  ok: boolean
+  status: number
+}
+
+interface CatalogRoute {
+  method: RouteMethod
+  path: string
+  service?: string
+  targetPort?: number
+  authRequired: boolean
+  rateLimit: string
+  description: string
+}
 
 type TestState = "idle" | "loading" | "success" | "error"
 
 export function ApiGateway() {
-  const [routes, setRoutes] = useState(demoRoutes)
+  const [services, setServices] = useState<ServiceInfo[]>([])
+  const [readyChecks, setReadyChecks] = useState<ReadyCheck[]>([])
+  const [gatewayOk, setGatewayOk] = useState<boolean | null>(null)
+  const [routes, setRoutes] = useState<CatalogRoute[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const [query, setQuery] = useState("")
-  const [editing, setEditing] = useState<GatewayRoute | null | undefined>(
-    undefined,
-  )
+  const [testMethod, setTestMethod] = useState<RouteMethod>("GET")
+  const [testPath, setTestPath] = useState("/ready")
+  const [testBody, setTestBody] = useState("")
   const [testState, setTestState] = useState<TestState>("idle")
   const [testError, setTestError] = useState("")
   const [testResponse, setTestResponse] = useState("")
-  const [testPath, setTestPath] = useState("/health")
+
+  async function loadGatewayStatus() {
+    setLoadError("")
+    try {
+      const [meta, ready] = await Promise.all([
+        apiRequest<{ services?: ServiceInfo[]; routes: CatalogRoute[] }>("/api/meta/routes"),
+        apiRequest<{ status: string; services?: ReadyCheck[] }>("/ready").catch((err: unknown) => {
+          if (err instanceof ApiError && err.status === 503) {
+            return { status: "error", services: [] as ReadyCheck[] }
+          }
+          throw err
+        }),
+      ])
+      setServices(meta.services ?? [])
+      setRoutes(meta.routes)
+      setReadyChecks(ready.services ?? [])
+      setGatewayOk(ready.status === "success")
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : "Could not load API gateway status.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadGatewayStatus()
+  }, [])
 
   const filtered = routes.filter((route) =>
-    `${route.method} ${route.path} ${route.target}`
+    `${route.method} ${route.path} ${route.service ?? ""} ${route.description}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   )
@@ -90,365 +82,189 @@ export function ApiGateway() {
     setTestError("")
     setTestResponse("")
     try {
-      const response = await apiRequest<unknown>(testPath)
+      const options: RequestInit = { method: testMethod }
+      if (testMethod !== "GET" && testBody.trim()) {
+        options.body = testBody
+      }
+      const response = await apiRequest<unknown>(testPath, options)
       setTestResponse(JSON.stringify(response, null, 2))
       setTestState("success")
     } catch (error) {
       setTestState("error")
-      setTestError(
-        error instanceof ApiError ? error.message : "Request failed.",
-      )
+      setTestError(error instanceof ApiError ? error.message : "Request failed.")
     }
   }
 
   return (
     <div className="gateway-page">
       <PageHeader
-        eyebrow="Core infrastructure"
-        title="API Gateway"
-        description="Configure routes, policies, and test connectivity from one workspace."
+        eyebrow="Microservices Edge (:8080)"
+        title="API Gateway & Service Topology"
+        description="Live routing catalog (/api/meta/routes) and downstream readiness (/ready) from api-gateway."
         actions={
-          <Button onClick={() => setEditing(null)}>
-            <Plus size={16} />
-            Add route
+          <Button variant="secondary" onClick={() => void loadGatewayStatus()}>
+            <RefreshCw size={15} />
+            Refresh health
           </Button>
         }
       />
-      {!isApiConfigured && (
-        <div className="demo-banner">
-          <WifiOff size={18} />
-          <div>
-            <strong>Demo mode</strong>
-            <p>
-              Routes below are sample configuration. Connect a backend with
-              VITE_API_BASE_URL to send real requests.
-            </p>
-          </div>
-          <Badge tone="amber">Backend offline</Badge>
+
+      {loadError && <p role="alert" className="settings-alert settings-alert-error">{loadError}</p>}
+
+      {services.length > 0 && (
+        <div className="gateway-stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          {services.map((svc) => {
+            const check = readyChecks.find((c) => c.name === svc.name)
+            const isHealthy = svc.name === "api-gateway" ? gatewayOk === true : Boolean(check?.ok)
+            return (
+              <Card key={svc.name}>
+                <span className={`stat-icon ${isHealthy ? "teal" : "blue"}`}>
+                  <Server size={18} />
+                </span>
+                <div>
+                  <p>{svc.name} (:{svc.port})</p>
+                  <Badge tone={isHealthy ? "green" : "red"}>
+                    {isHealthy ? "Healthy" : "Unreachable"}
+                  </Badge>
+                  <small style={{ display: "block", marginTop: 4 }}>{svc.prefix}</small>
+                </div>
+              </Card>
+            )
+          })}
         </div>
       )}
-      <div className="gateway-stats">
-        <Card>
-          <span className="stat-icon blue">
-            <Route size={20} />
-          </span>
-          <div>
-            <p>Configured routes</p>
-            <strong>{routes.length}</strong>
-            <small>Demo configuration</small>
-          </div>
-        </Card>
-        <Card>
-          <span className="stat-icon teal">
-            <CheckCircle2 size={20} />
-          </span>
-          <div>
-            <p>Active routes</p>
-            <strong>
-              {routes.filter((route) => route.status === "Active").length}
-            </strong>
-            <small>Not connectivity tested</small>
-          </div>
-        </Card>
-        <Card>
-          <span className="stat-icon violet">
-            <Clock3 size={20} />
-          </span>
-          <div>
-            <p>Successful tests</p>
-            <strong>0</strong>
-            <small>No verified responses</small>
-          </div>
-        </Card>
-      </div>
+
       <div className="gateway-layout">
         <Card className="routes-card">
           <div className="section-heading">
             <div>
-              <h2>Gateway routes</h2>
-              <p>Request routing and traffic policies</p>
+              <h2>Gateway route table ({routes.length})</h2>
+              <p>Click any row to load it into the request tester</p>
             </div>
             <div className="table-tools">
               <label className="panel-search">
-                <Search size={15} />
+                <Search size={14} />
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search routes"
+                  placeholder="Filter path, method, or service"
                 />
               </label>
-              <IconButton label="Filter">
-                <Filter size={17} />
-              </IconButton>
             </div>
           </div>
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Method</th>
-                  <th>Route path</th>
-                  <th>Target service</th>
-                  <th>Auth</th>
-                  <th>Rate limit</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((route) => (
-                  <tr key={route.id}>
-                    <td>
-                      <span
-                        className={`method method-${route.method.toLowerCase()}`}
-                      >
-                        {route.method}
-                      </span>
-                    </td>
-                    <td>
-                      <code>{route.path}</code>
-                    </td>
-                    <td>{route.target}</td>
-                    <td>{route.auth}</td>
-                    <td>{route.rateLimit} / min</td>
-                    <td>
-                      <Badge
-                        tone={route.status === "Active" ? "green" : "neutral"}
-                      >
-                        {route.status}
-                      </Badge>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <IconButton
-                          label="Edit route"
-                          onClick={() => setEditing(route)}
-                        >
-                          <Edit3 size={15} />
-                        </IconButton>
-                        <IconButton
-                          label="Delete route"
-                          onClick={() =>
-                            setRoutes((current) =>
-                              current.filter((item) => item.id !== route.id),
-                            )
-                          }
-                        >
-                          <Trash2 size={15} />
-                        </IconButton>
-                      </div>
-                    </td>
+            {isLoading ? (
+              <div className="empty-state" style={{ minHeight: 200 }}><p>Loading route catalog…</p></div>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Method</th>
+                    <th>Path</th>
+                    <th>Target Service</th>
+                    <th>Auth</th>
+                    <th>Rate Limit</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filtered.map((route) => (
+                    <tr
+                      key={`${route.method}-${route.path}`}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => {
+                        setTestMethod(route.method)
+                        setTestPath(route.path)
+                      }}
+                    >
+                      <td>
+                        <span className={`method method-${route.method.toLowerCase()}`}>
+                          {route.method}
+                        </span>
+                      </td>
+                      <td><code>{route.path}</code></td>
+                      <td>
+                        {route.service ?? "api-gateway"}
+                        {route.targetPort ? `:${route.targetPort}` : ""}
+                      </td>
+                      <td>
+                        <Badge tone={route.authRequired ? "violet" : "green"}>
+                          {route.authRequired ? "Cookie JWT" : "Public"}
+                        </Badge>
+                      </td>
+                      <td>{route.rateLimit}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </Card>
+
         <Card className="api-tester">
           <div className="section-heading">
             <div>
-              <h2>Request tester</h2>
-              <p>Verify a configured endpoint</p>
+              <h2>Live endpoint tester</h2>
+              <p>Sends real HTTP requests with credentials: "include"</p>
             </div>
-            <Badge tone="violet">
-              <Code2 size={12} />
-              REST
-            </Badge>
+            <Route size={18} />
           </div>
           <div className="request-line">
-            <select aria-label="HTTP method">
-              <option>GET</option>
-              <option>POST</option>
-              <option>PUT</option>
-              <option>DELETE</option>
+            <select
+              aria-label="HTTP Method"
+              value={testMethod}
+              onChange={(e) => setTestMethod(e.target.value as RouteMethod)}
+            >
+              <option value="GET">GET</option>
+              <option value="POST">POST</option>
+              <option value="PATCH">PATCH</option>
+              <option value="DELETE">DELETE</option>
             </select>
             <input
+              aria-label="Request Path"
               value={testPath}
-              onChange={(event) => setTestPath(event.target.value)}
+              onChange={(e) => setTestPath(e.target.value)}
+              placeholder="/ready or /api/architectures"
             />
-            <Button onClick={sendRequest} disabled={testState === "loading"}>
+            <Button onClick={() => void sendRequest()} disabled={testState === "loading"}>
+              <Send size={14} />
               {testState === "loading" ? "Sending…" : "Send"}
-              <Send size={15} />
             </Button>
           </div>
-          <div className="tester-tabs">
-            <button className="active">
-              Headers <Badge>2</Badge>
-            </button>
-            <button>Body</button>
-            <button>Authorization</button>
-          </div>
-          <div className="header-editor">
-            <div>
-              <input defaultValue="Content-Type" />
-              <input defaultValue="application/json" />
-              <IconButton label="Remove header">
-                <Trash2 size={14} />
-              </IconButton>
+          {testMethod !== "GET" && (
+            <div style={{ padding: "0 14px 10px" }}>
+              <Textarea
+                label="JSON Request Body (optional)"
+                rows={4}
+                value={testBody}
+                onChange={(e) => setTestBody(e.target.value)}
+                placeholder='{"key": "value"}'
+              />
             </div>
-            <div>
-              <input defaultValue="X-Request-ID" />
-              <input defaultValue="archify-demo" />
-              <IconButton label="Remove header">
-                <Trash2 size={14} />
-              </IconButton>
-            </div>
-            <button>+ Add header</button>
-          </div>
+          )}
           <div className="response-panel">
             <div className="response-title">
+              {testState === "success" && <CheckCircle2 size={15} color="#059669" />}
+              {testState === "error" && <WifiOff size={15} color="#dc2626" />}
               <strong>Response</strong>
-              {testState === "success" && <Badge tone="green">Connected</Badge>}
-              {testState === "error" && <Badge tone="red">Not sent</Badge>}
-              <span>
-                {testState === "idle"
-                  ? "Waiting for request"
-                  : testState === "loading"
-                    ? "Connecting…"
-                    : ""}
-              </span>
+              <span>{testState.toUpperCase()}</span>
             </div>
             {testState === "idle" && (
               <div className="response-empty">
-                <Send size={22} />
-                <p>Send a request to inspect the live response.</p>
+                <Code2 size={20} />
+                <p>Select an endpoint or enter a path and click Send.</p>
               </div>
             )}
             {testState === "error" && (
               <div className="response-error">
                 <WifiOff size={20} />
-                <strong>Request unavailable</strong>
-                <p>{testError}</p>
-                <small>No successful response has been fabricated.</small>
+                <strong>Request failed</strong>
+                <small>{testError}</small>
               </div>
             )}
             {testState === "success" && <pre>{testResponse}</pre>}
           </div>
         </Card>
       </div>
-      {editing !== undefined && (
-        <RouteDrawer
-          route={editing}
-          onClose={() => setEditing(undefined)}
-          onSave={(route) => {
-            setRoutes((current) =>
-              editing
-                ? current.map((item) => (item.id === route.id ? route : item))
-                : [...current, route],
-            )
-            setEditing(undefined)
-          }}
-        />
-      )}
     </div>
-  )
-}
-
-function RouteDrawer({
-  route,
-  onClose,
-  onSave,
-}: {
-  route: GatewayRoute | null
-  onClose: () => void
-  onSave: (route: GatewayRoute) => void
-}) {
-  const [form, setForm] = useState<GatewayRoute>(
-    route || {
-      id: Date.now(),
-      method: "GET",
-      path: "",
-      target: "",
-      auth: "JWT",
-      rateLimit: 100,
-      status: "Active",
-    },
-  )
-  const [error, setError] = useState("")
-  function save() {
-    if (!form.path.startsWith("/"))
-      return setError("Route path must begin with /")
-    if (!form.target.trim()) return setError("Target service is required")
-    onSave(form)
-  }
-  return (
-    <Drawer
-      title={route ? "Edit route" : "Add gateway route"}
-      onClose={onClose}
-    >
-      <div className="drawer-content">
-        <div className="drawer-note">
-          <Route size={17} />
-          <p>Configure how the gateway forwards and protects this endpoint.</p>
-        </div>
-        <Select
-          label="HTTP method"
-          value={form.method}
-          onChange={(event) =>
-            setForm({ ...form, method: event.target.value as RouteMethod })
-          }
-        >
-          {["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => (
-            <option key={method}>{method}</option>
-          ))}
-        </Select>
-        <Input
-          label="Route path"
-          placeholder="/api/resource"
-          value={form.path}
-          error={error && !form.path.startsWith("/") ? error : ""}
-          onChange={(event) => {
-            setError("")
-            setForm({ ...form, path: event.target.value })
-          }}
-        />
-        <Input
-          label="Target service URL"
-          placeholder="http://service:3000"
-          value={form.target}
-          error={error && !form.target ? error : ""}
-          onChange={(event) => {
-            setError("")
-            setForm({ ...form, target: event.target.value })
-          }}
-        />
-        <Select
-          label="Authentication"
-          value={form.auth}
-          onChange={(event) => setForm({ ...form, auth: event.target.value })}
-        >
-          <option>JWT</option>
-          <option>API Key</option>
-          <option>None</option>
-        </Select>
-        <Input
-          label="Rate limit (requests / minute)"
-          type="number"
-          value={form.rateLimit}
-          onChange={(event) =>
-            setForm({ ...form, rateLimit: Number(event.target.value) })
-          }
-        />
-        <Select
-          label="Status"
-          value={form.status}
-          onChange={(event) =>
-            setForm({
-              ...form,
-              status: event.target.value as "Active" | "Draft",
-            })
-          }
-        >
-          <option>Active</option>
-          <option>Draft</option>
-        </Select>
-      </div>
-      <div className="drawer-footer">
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={save}>Save route</Button>
-      </div>
-    </Drawer>
   )
 }
