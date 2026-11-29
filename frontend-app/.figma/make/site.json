@@ -1,0 +1,10 @@
+{
+  "description": "A workspace for developers to design software architectures, manage API routes, validate system structure, and model performance to uncover bottlenecks.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
