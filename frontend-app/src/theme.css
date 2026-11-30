@@ -559,3 +559,232 @@ html.dark .auth-theme-toggle {
     position: static;
   }
 }
+
+/* Refined, continuous light/dark visual system */
+:root {
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f7f9fc;
+  --color-border: #dde4ec;
+  --color-heading: #172033;
+  --color-body: #536176;
+  --color-muted: #7b8999;
+}
+
+html.dark {
+  --color-surface: #171f27;
+  --color-surface-subtle: #111820;
+  --color-border: #303b46;
+  --color-heading: #f1f5f9;
+  --color-body: #b5c0cb;
+  --color-muted: #8f9daa;
+}
+
+html,
+body,
+.app-shell,
+.app-main,
+.page-content,
+.sidebar,
+.topbar,
+.card,
+.project-row,
+.template-list button,
+.finding,
+.analyzer-finding-card,
+.findings-explorer,
+.findings-tools,
+.analyzer-tabs,
+.analyzer-tabs button,
+.findings-tools input,
+.findings-tools .input,
+.input,
+input,
+select,
+textarea,
+.btn,
+.icon-btn,
+.badge,
+.architecture-node,
+.analyzer-severity,
+.summary-icon,
+.theme-option {
+  transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease, box-shadow 220ms ease;
+}
+
+html.dark :is(
+  .findings-explorer,
+  .analyzer-categories,
+  .category-grid,
+  .category-grid button,
+  .analyzer-finding-card,
+  .analyzer-tabs,
+  .analyzer-tabs button,
+  .findings-tools,
+  .findings-tools > label,
+  .finding-card-main,
+  .analyzer-findings-list,
+  .finding-expand,
+  .compare-panel,
+  .compare-selects,
+  .history-list article,
+  .detail-row,
+  .detail-footer
+) {
+  background-color: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+html.dark :is(.analyzer-findings-list, .findings-tools, .category-grid button) {
+  background-color: var(--color-surface-subtle);
+}
+
+html.dark :is(.finding-meta code, .finding-meta > span, .finding-card-copy > p,
+  .affected-component, .affected-component strong, .findings-header p,
+  .category-grid small, .analyzer-stat p, .health-card p) {
+  color: #9eabb7;
+}
+
+html.dark .analyzer-finding-card {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+html.dark .analyzer-finding-card:hover {
+  background: #1b2630;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+}
+
+html.dark .analyzer-tabs button.active {
+  background: #171f27;
+}
+
+html.dark .analyzer-tabs button span,
+html.dark .analyzer-tabs button.active span {
+  background: #26333e;
+}
+
+.sidebar { font-size: 15px; }
+.brand { font-size: 21px; }
+.nav-item { min-height: 44px; font-size: 14px; }
+.nav-label { font-size: 11px; }
+.breadcrumbs,
+.breadcrumbs strong { font-size: 13px; }
+.page-header h1 { font-size: 32px; }
+.page-header p { font-size: 15px; line-height: 1.55; }
+.eyebrow { font-size: 11px !important; }
+.btn { min-height: 42px; font-size: 14px; }
+.card { border-radius: 12px; }
+.section-heading h2,
+.findings-header h2,
+.panel-heading h2 { font-size: 16px; }
+.section-heading p,
+.findings-header p,
+.panel-heading p { font-size: 12px; }
+
+.health-card > div:last-child > strong,
+.analyzer-stat strong,
+.finding-card-copy h3,
+.category-grid strong,
+.findings-header h2 {
+  font-size: 14px;
+}
+
+.health-card p,
+.analyzer-stat p,
+.category-grid small,
+.finding-meta code,
+.finding-meta > span,
+.finding-card-copy > p,
+.affected-component,
+.affected-component strong,
+.findings-header p {
+  font-size: 11px;
+}
+
+.finding-card-copy h3 { line-height: 1.35; }
+.finding-card-copy > p { line-height: 1.55; }
+.analyzer-tabs button,
+.findings-tools input,
+.findings-tools .input,
+.problem-toolbar > span {
+  font-size: 12px;
+}
+
+.findings-tools { min-height: 58px; }
+.findings-tools > label { height: 38px; }
+.analyzer-finding-card { border-radius: 10px; }
+.finding-card-main { padding: 18px; }
+
+@media (max-width: 800px) {
+  .page-header h1 { font-size: 27px; }
+  .page-header p { font-size: 14px; }
+  .nav-item { min-height: 40px; }
+}
+
+/* Keep secondary surfaces consistent across every feature page */
+html.dark :is([class*="-card"], [class*="-panel"], [class*="-row"],
+  [class*="-toolbar"], [class*="-surface"]) {
+  background-color: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+html.dark :is([class*="-editor"], [class*="-list"], [class*="-scroll"],
+  [class*="-canvas"], [class*="-history"], [class*="-result"]) {
+  background-color: var(--color-surface-subtle);
+}
+
+.badge { font-size: 11px; padding: 5px 8px; }
+.workspace-button small,
+.profile-row small,
+.project-name small,
+.updated,
+.template-list small,
+.stats-grid p,
+.gateway-stats p,
+.stats-grid small,
+.gateway-stats small,
+.result-stats p,
+.result-stats > .card > span:last-child,
+.simulation-detail,
+.bottleneck-card ul,
+.problem-row-copy small,
+.problem-detail-body p,
+.problem-detail-body li,
+.studio-brief p,
+.studio-brief details,
+.studio-title small {
+  font-size: 11px;
+}
+
+.project-name strong,
+.template-list strong,
+.routes-card code,
+.finding strong,
+.result-stats strong,
+.problem-row-copy strong,
+.studio-brief h2,
+.detail-hero h2 {
+  font-size: 13px;
+}
+
+.routes-card table,
+.request-line select,
+.request-line input,
+.tester-tabs button,
+.findings-tools input,
+.category-grid strong,
+.history-list strong,
+.detail-row > div {
+  font-size: 12px;
+}
+
+.section-heading p,
+.panel-heading p,
+.findings-header p,
+.page-header p,
+.hero-banner p,
+.empty-state p,
+.simulation-empty p,
+.analyzer-empty-state p,
+.analyzing-state > p {
+  line-height: 1.55;
+}

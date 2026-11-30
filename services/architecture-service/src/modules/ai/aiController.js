@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { generateArchitecture } from './requirementService.js';
 import { Blueprint } from './Blueprint.js';
+import { invalidateDashboardCache } from '../dashboard/dashboardCache.js';
 
 export const generateRequirements = async (req, res) => {
   try {
@@ -22,6 +23,7 @@ export const generateRequirements = async (req, res) => {
       preferredTechStack
     });
 
+    await invalidateDashboardCache(userId);
     return res.status(201).json({
       status: 'success',
       message: 'Architecture blueprint generated successfully.',

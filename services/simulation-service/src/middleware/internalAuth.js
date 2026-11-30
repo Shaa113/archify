@@ -1,8 +1,21 @@
+import crypto from 'node:crypto';
 import { env } from '../config/env.js';
+
+function keysMatch(providedKey, expectedKey) {
+  if (typeof providedKey !== 'string' || typeof expectedKey !== 'string') {
+    return false;
+  }
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(expectedKey);
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
 
 export function requireInternalKey(req, res, next) {
   const key = req.headers['x-internal-key'];
-  if (!key || key !== env.INTERNAL_API_KEY) {
+  if (!keysMatch(key, env.INTERNAL_API_KEY)) {
     return res.status(403).json({
       status: 'error',
       code: 'FORBIDDEN_INTERNAL',

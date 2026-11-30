@@ -11,7 +11,8 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
   ARCHITECTURE_SERVICE_URL: z.string().url().default('http://localhost:4002'),
   IDENTITY_SERVICE_URL: z.string().url().optional(),
-  SIMULATION_SERVICE_URL: z.string().url().optional()
+  SIMULATION_SERVICE_URL: z.string().url().optional(),
+  REDIS_URL: z.string().min(1).optional()
 });
 
 const parsed = envSchema.safeParse(process.env);

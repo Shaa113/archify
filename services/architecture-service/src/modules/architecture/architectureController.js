@@ -4,6 +4,7 @@ import { AnalysisRun } from './AnalysisRun.js';
 import { architecturePatchSchema, architectureSchema } from './architectureValidation.js';
 import { validateArchitectureGraph } from './graphValidationService.js';
 import { deleteSimulationsForArchitecture } from '../simulation/simulationService.js';
+import { invalidateDashboardCache } from '../dashboard/dashboardCache.js';
 
 const invalidPayload = (res, error) => res.status(400).json({
   status: 'error',
@@ -57,6 +58,7 @@ export const createArchitecture = async (req, res) => {
     ...parsed.data,
     userId: req.user.userId
   });
+  await invalidateDashboardCache(req.user.userId);
   return res.status(201).json({ status: 'success', architecture });
 };
 
@@ -83,6 +85,7 @@ export const updateArchitecture = async (req, res) => {
 
   architecture.set(candidate.data);
   await architecture.save();
+  await invalidateDashboardCache(req.user.userId);
   return res.json({ status: 'success', architecture });
 };
 
@@ -99,7 +102,8 @@ export const deleteArchitecture = async (req, res) => {
   const architectureId = architecture._id.toString();
   await Promise.all([
     AnalysisRun.deleteMany({ userId: req.user.userId, architectureId }),
-    deleteSimulationsForArchitecture(req.user.userId, architectureId, req.id)
+    deleteSimulationsForArchitecture(req.user.userId, architectureId, req.id),
+    invalidateDashboardCache(req.user.userId)
   ]);
 
   return res.json({ status: 'success', message: 'Architecture deleted.' });

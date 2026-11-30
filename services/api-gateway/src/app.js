@@ -3,10 +3,12 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { env } from './config/env.js';
+import { checkRedisHealth } from './config/redis.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { authGate } from './middleware/authGate.js';
 import { aiRateLimiter, authRateLimiter, simulationRateLimiter } from './middleware/rateLimiters.js';
 import { forwardRequest } from './proxy/forwardRequest.js';
+import { revokeAllBeforeNow, revokeToken } from './services/revocationService.js';
 
 const app = express();
 
@@ -41,15 +43,21 @@ app.get('/health', (_req, res) => {
 });
 
 app.get('/ready', async (_req, res) => {
-  const checks = await Promise.all([
-    checkServiceReady('identity-service', env.IDENTITY_SERVICE_URL),
-    checkServiceReady('architecture-service', env.ARCHITECTURE_SERVICE_URL),
-    checkServiceReady('simulation-service', env.SIMULATION_SERVICE_URL)
+  const [checks, redisHealth] = await Promise.all([
+    Promise.all([
+      checkServiceReady('identity-service', env.IDENTITY_SERVICE_URL),
+      checkServiceReady('architecture-service', env.ARCHITECTURE_SERVICE_URL),
+      checkServiceReady('simulation-service', env.SIMULATION_SERVICE_URL)
+    ]),
+    checkRedisHealth()
   ]);
   const allOk = checks.every((c) => c.ok);
+  const degraded = !redisHealth.ok;
   return res.status(allOk ? 200 : 503).json({
     status: allOk ? 'success' : 'error',
     service: 'api-gateway',
+    degraded,
+    redis: redisHealth,
     services: checks,
     timestamp: new Date().toISOString()
   });
@@ -68,6 +76,23 @@ app.post('/api/ai/requirements', aiRateLimiter, (req, res) =>
 );
 app.post('/api/simulations', simulationRateLimiter, (req, res) =>
   forwardRequest(req, res, env.SIMULATION_SERVICE_URL)
+);
+
+// Session revocation hooks on logout, password change, and account deletion
+app.post('/api/auth/logout', (req, res) =>
+  forwardRequest(req, res, env.IDENTITY_SERVICE_URL, {
+    onSuccess: () => revokeToken(req.cookies?.archify_session)
+  })
+);
+app.patch('/api/auth/password', (req, res) =>
+  forwardRequest(req, res, env.IDENTITY_SERVICE_URL, {
+    onSuccess: () => revokeAllBeforeNow(req.verifiedUserId, req.sessionToken)
+  })
+);
+app.delete('/api/auth/account', (req, res) =>
+  forwardRequest(req, res, env.IDENTITY_SERVICE_URL, {
+    onSuccess: () => revokeAllBeforeNow(req.verifiedUserId, req.sessionToken)
+  })
 );
 
 // Service routing

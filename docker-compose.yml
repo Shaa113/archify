@@ -13,6 +13,23 @@ services:
       retries: 5
       start_period: 10s
 
+  redis:
+    image: redis:7-alpine
+    container_name: archify-redis
+    command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
   identity-service:
     build:
       context: ./services/identity-service
@@ -52,6 +69,7 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
       SIMULATION_SERVICE_URL: http://simulation-service:4003
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
     depends_on:
       mongo:
         condition: service_healthy
@@ -99,7 +117,10 @@ services:
       IDENTITY_SERVICE_URL: http://identity-service:4001
       ARCHITECTURE_SERVICE_URL: http://architecture-service:4002
       SIMULATION_SERVICE_URL: http://simulation-service:4003
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
     depends_on:
+      redis:
+        condition: service_healthy
       identity-service:
         condition: service_healthy
       architecture-service:
@@ -115,3 +136,4 @@ services:
 
 volumes:
   mongo_data:
+  redis_data:

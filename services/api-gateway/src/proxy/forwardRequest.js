@@ -1,6 +1,10 @@
 import { env } from '../config/env.js';
 
-export async function forwardRequest(req, res, targetBaseUrl, timeoutMs = 10_000) {
+export async function forwardRequest(req, res, targetBaseUrl, optionsOrTimeout = 10_000) {
+  const timeoutMs = typeof optionsOrTimeout === 'number'
+    ? optionsOrTimeout
+    : (optionsOrTimeout?.timeoutMs ?? 10_000);
+  const onSuccess = typeof optionsOrTimeout === 'object' ? optionsOrTimeout?.onSuccess : null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -40,7 +44,14 @@ export async function forwardRequest(req, res, targetBaseUrl, timeoutMs = 10_000
 
     const contentType = upstream.headers.get('content-type') || 'application/json';
     res.setHeader('Content-Type', contentType);
+    const xCache = upstream.headers.get('x-cache');
+    if (xCache) {
+      res.setHeader('X-Cache', xCache);
+    }
     const text = await upstream.text();
+    if (upstream.ok && typeof onSuccess === 'function') {
+      await onSuccess(upstream.status);
+    }
     return res.status(upstream.status).send(text);
   } catch (error) {
     if (error?.name === 'AbortError') {
