@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { env } from './config/env.js';
+import { checkRedisHealth } from './config/redis.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { requireAuth, requireInternalKey } from './middleware/internalAuth.js';
 import { API_ROUTE_CATALOG, SERVICE_TOPOLOGY } from './config/routeCatalog.js';
@@ -44,11 +45,16 @@ app.get('/ready', async (_req, res) => {
       return res.status(503).json({ status: 'error', code: 'DB_NOT_READY', message: 'Database is not ready.' });
     }
     await mongoose.connection.db.admin().ping();
-    const simHealth = await checkDownstream(env.SIMULATION_SERVICE_URL);
+    const [simHealth, redisHealth] = await Promise.all([
+      checkDownstream(env.SIMULATION_SERVICE_URL),
+      checkRedisHealth()
+    ]);
     return res.status(200).json({
       status: 'success',
       service: 'architecture-service',
       database: 'connected',
+      degraded: !redisHealth.ok,
+      redis: redisHealth,
       downstream: { 'simulation-service': simHealth }
     });
   } catch {

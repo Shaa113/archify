@@ -122,14 +122,35 @@ check('Read dashboard summary', summary.status === 200 && summary.json?.summary?
 const prefs = await call('PATCH', '/api/auth/preferences', { theme: 'dark', defaultSimulationRps: 3000 });
 check('Patch preferences', prefs.status === 200 && prefs.json?.preferences?.theme === 'dark', prefs.status);
 
+// Logout-then-reuse check
+const savedCookieBeforeLogout = cookieHeader;
+const logoutRes = await call('POST', '/api/auth/logout');
+check('Logout', logoutRes.status === 200, logoutRes.status);
+
+cookieHeader = savedCookieBeforeLogout;
+const reuseAfterLogout = await call('GET', '/api/architectures');
+check('Confirm old cookie rejected after logout', reuseAfterLogout.status === 401, reuseAfterLogout.status);
+
+const sessionAfterLogout = await call('GET', '/api/auth/session');
+check('Confirm /api/auth/session reports unauthenticated after logout', sessionAfterLogout.status === 200 && sessionAfterLogout.json?.authenticated === false, sessionAfterLogout.status);
+
+// Log back in to continue cleanup
+const relogin = await call('POST', '/api/auth/login', { email: uniqueEmail, password });
+check('Log back in after logout', relogin.status === 200, relogin.status);
+
 const delArch = await call('DELETE', `/api/architectures/${archId}`);
 check('Delete architecture', delArch.status === 200, delArch.status);
 
 const runsAfterDel = await call('GET', `/api/simulations?architectureId=${archId}`);
 check('Confirm simulation runs cascade-deleted', runsAfterDel.status === 200 && runsAfterDel.json?.runs?.length === 0, runsAfterDel.status);
 
+const cookieBeforeDelete = cookieHeader;
 const delAcct = await call('DELETE', '/api/auth/account', { password });
 check('Delete account', delAcct.status === 200, delAcct.status);
+
+cookieHeader = cookieBeforeDelete;
+const reuseAfterDelete = await call('GET', '/api/architectures');
+check('Confirm old cookie rejected after account deletion', reuseAfterDelete.status === 401, reuseAfterDelete.status);
 
 const loginAfterDel = await call('POST', '/api/auth/login', { email: uniqueEmail, password });
 check('Confirm login fails after account deletion', loginAfterDel.status === 401, loginAfterDel.status);
@@ -138,4 +159,4 @@ if (failures > 0) {
   console.error(`\nSmoke test finished with ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nAll 14 smoke checks PASSED.');
+console.log('\nAll 19 smoke checks PASSED.');

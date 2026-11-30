@@ -11,7 +11,8 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   INTERNAL_API_KEY: z.string().min(16, 'INTERNAL_API_KEY must be at least 16 characters'),
-  SIMULATION_SERVICE_URL: z.string().url().default('http://localhost:4003')
+  SIMULATION_SERVICE_URL: z.string().url().default('http://localhost:4003'),
+  REDIS_URL: z.string().min(1).optional()
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

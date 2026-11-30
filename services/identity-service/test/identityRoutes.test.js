@@ -102,3 +102,39 @@ test('registers, checks session, updates preferences, and keeps user intact if d
   assert.equal(await User.countDocuments({ _id: userId }), 0);
   assert.equal(deletedUserCalls.length, 1);
 });
+
+test('supports login, invalid password rejection, logout, and unauthenticated session', async () => {
+  const reg = await request(app)
+    .post('/api/auth/register')
+    .set('x-internal-key', INTERNAL_KEY)
+    .send({ name: 'Login Tester', email: 'login@example.com', password: 'Password123!' });
+  assert.equal(reg.status, 201);
+
+  const badLogin = await request(app)
+    .post('/api/auth/login')
+    .set('x-internal-key', INTERNAL_KEY)
+    .send({ email: 'login@example.com', password: 'WrongPassword!' });
+  assert.equal(badLogin.status, 401);
+
+  const goodLogin = await request(app)
+    .post('/api/auth/login')
+    .set('x-internal-key', INTERNAL_KEY)
+    .send({ email: 'login@example.com', password: 'Password123!' });
+  assert.equal(goodLogin.status, 200);
+  const loginCookie = goodLogin.headers['set-cookie'];
+  assert.ok(loginCookie);
+
+  const logoutRes = await request(app)
+    .post('/api/auth/logout')
+    .set('x-internal-key', INTERNAL_KEY)
+    .set('Cookie', loginCookie);
+  assert.equal(logoutRes.status, 200);
+  assert.match(String(logoutRes.headers['set-cookie']?.[0] || ''), /archify_session=;/);
+
+  const unauthSession = await request(app)
+    .get('/api/auth/session')
+    .set('x-internal-key', INTERNAL_KEY);
+  assert.equal(unauthSession.status, 200);
+  assert.equal(unauthSession.body.authenticated, false);
+  assert.equal(unauthSession.body.user, undefined);
+});

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { app } from './src/app.js';
 import { env } from './src/config/env.js';
 import { connectDB } from './src/config/db.js';
+import { connectRedis, closeRedis } from './src/config/redis.js';
 
 let server;
 
@@ -19,7 +20,10 @@ const shutdown = (signal) => {
   }
 
   server.close(() => {
-    mongoose.connection.close(false).then(() => {
+    Promise.allSettled([
+      mongoose.connection.close(false),
+      closeRedis()
+    ]).then(() => {
       clearTimeout(forceExit);
       process.exit(0);
     }).catch(() => process.exit(1));
@@ -29,6 +33,7 @@ const shutdown = (signal) => {
 const startServer = async () => {
   try {
     await connectDB();
+    await connectRedis();
     server = app.listen(env.PORT, () => {
       console.log(`🚀 Server is running on http://localhost:${env.PORT}`);
       console.log(`Environment: ${env.NODE_ENV}`);

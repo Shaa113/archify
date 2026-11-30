@@ -3,6 +3,7 @@ import { Architecture } from './Architecture.js';
 import { AnalysisRun } from './AnalysisRun.js';
 import { analyzeArchitecture } from './analyzerService.js';
 import { getLatestSimulationForArchitecture } from '../simulation/simulationService.js';
+import { invalidateDashboardCache } from '../dashboard/dashboardCache.js';
 
 const toClientResponse = (run) => ({
   status: 'success',
@@ -41,6 +42,7 @@ export const runAnalysis = async (req, res) => {
     status: analysis.status
   });
 
+  await invalidateDashboardCache(req.user.userId);
   return res.status(201).json(toClientResponse(run));
 };
 

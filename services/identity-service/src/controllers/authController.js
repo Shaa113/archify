@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -32,7 +33,7 @@ const sessionCookieOptions = {
 };
 
 const issueToken = (user) => jwt.sign(
-  { userId: user._id.toString() },
+  { userId: user._id.toString(), jti: crypto.randomUUID() },
   env.JWT_SECRET,
   { expiresIn: '7d' }
 );
