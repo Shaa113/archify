@@ -7,7 +7,7 @@
       "destination": "https://archify-api-gateway.onrender.com/api/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|logo\\.jpg|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ]
