@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react"
 import { Clock3, Sparkles } from "lucide-react"
 import { ApiError, apiRequest } from "../../services/apiClient"
 import { Badge, Button, Card, Input, Textarea } from "../../components/ui"
-import "./generation.css"
 
 interface BlueprintRecord {
   _id: string
@@ -129,7 +128,7 @@ export function BlueprintGenerator() {
 
       {!isLoadingList && savedBlueprints.length > 0 && (
         <div style={{ marginTop: 14 }}>
-          <strong style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
+          <strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
             Saved blueprints ({savedBlueprints.length})
           </strong>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -153,7 +152,7 @@ export function BlueprintGenerator() {
         <div className="blueprint-result" aria-live="polite">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <strong>{selectedBlueprint.projectName} · Version {selectedBlueprint.version}</strong>
-            <span style={{ fontSize: 10, color: "#94a3b8", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <span style={{ fontSize: 12, color: "var(--color-text-tertiary)", display: "inline-flex", alignItems: "center", gap: 4 }}>
               <Clock3 size={12} />
               {new Date(selectedBlueprint.createdAt).toLocaleString()}
             </span>

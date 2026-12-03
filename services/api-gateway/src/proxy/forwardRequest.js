@@ -5,6 +5,9 @@ export async function forwardRequest(req, res, targetBaseUrl, optionsOrTimeout =
     ? optionsOrTimeout
     : (optionsOrTimeout?.timeoutMs ?? 10_000);
   const onSuccess = typeof optionsOrTimeout === 'object' ? optionsOrTimeout?.onSuccess : null;
+  const timeoutMessage = typeof optionsOrTimeout === 'object'
+    ? optionsOrTimeout?.timeoutMessage
+    : null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -58,7 +61,7 @@ export async function forwardRequest(req, res, targetBaseUrl, optionsOrTimeout =
       return res.status(504).json({
         status: 'error',
         code: 'GATEWAY_TIMEOUT',
-        message: 'Downstream service timed out.'
+        message: timeoutMessage || 'Downstream service timed out.'
       });
     }
     return res.status(503).json({

@@ -1,22 +1,26 @@
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, MemoryStore } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { env } from '../config/env.js';
-import { getRedisClient } from '../config/redis.js';
+import { getRedisClient, logRedisFailOpen } from '../config/redis.js';
 
 function createDefaultStore(prefix) {
+  const redis = getRedisClient();
+  if (!redis || !redis.isReady) {
+    return new MemoryStore();
+  }
   return new RedisStore({
     prefix,
     sendCommand: async (...args) => {
       const redis = getRedisClient();
       if (!redis || !redis.isReady) {
         const err = new Error('Redis client is not ready');
-        console.error(`[rate-limit][redis] fail-open (${prefix}): ${err.message}`);
+        logRedisFailOpen(`rate-limit:${prefix}`, err);
         throw err;
       }
       try {
         return await redis.sendCommand(args);
       } catch (err) {
-        console.error(`[rate-limit][redis] fail-open (${prefix}): ${err?.message || err}`);
+        logRedisFailOpen(`rate-limit:${prefix}`, err);
         throw err;
       }
     }

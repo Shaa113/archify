@@ -1,4 +1,4 @@
-import { getRedisClient } from '../../config/redis.js';
+import { getRedisClient, logRedisFailOpen } from '../../config/redis.js';
 
 export const DASHBOARD_CACHE_TTL_SECONDS = 30;
 
@@ -10,7 +10,7 @@ export async function getCachedDashboard(userId, redisClient = getRedisClient())
   if (!userId) return null;
   if (!redisClient || !redisClient.isReady) {
     if (redisClient) {
-      console.error('[dashboard-cache][redis] fail-open on GET: Redis client is not ready');
+      logRedisFailOpen('dashboard:GET', 'Redis client is not ready');
     }
     return null;
   }
@@ -18,7 +18,7 @@ export async function getCachedDashboard(userId, redisClient = getRedisClient())
     const raw = await redisClient.get(dashboardCacheKey(userId));
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
-    console.error(`[dashboard-cache][redis] fail-open on GET: ${err?.message || err}`);
+    logRedisFailOpen('dashboard:GET', err);
     return null;
   }
 }

@@ -67,7 +67,7 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
-      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
       SIMULATION_SERVICE_URL: http://simulation-service:4003
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
     depends_on:
@@ -118,6 +118,8 @@ services:
       ARCHITECTURE_SERVICE_URL: http://architecture-service:4002
       SIMULATION_SERVICE_URL: http://simulation-service:4003
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+      GATEWAY_AI_TIMEOUT_MS: ${GATEWAY_AI_TIMEOUT_MS:-35000}
     depends_on:
       redis:
         condition: service_healthy

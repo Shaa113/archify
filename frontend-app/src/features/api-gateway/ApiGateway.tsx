@@ -243,8 +243,8 @@ export function ApiGateway() {
           )}
           <div className="response-panel">
             <div className="response-title">
-              {testState === "success" && <CheckCircle2 size={15} color="#059669" />}
-              {testState === "error" && <WifiOff size={15} color="#dc2626" />}
+              {testState === "success" && <CheckCircle2 size={15} color="var(--color-success)" />}
+              {testState === "error" && <WifiOff size={15} color="var(--color-error)" />}
               <strong>Response</strong>
               <span>{testState.toUpperCase()}</span>
             </div>

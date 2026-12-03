@@ -9,7 +9,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url('DATABASE_URL must be a valid URL'),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().max(30000).default(30000),
   INTERNAL_API_KEY: z.string().min(16, 'INTERNAL_API_KEY must be at least 16 characters'),
   SIMULATION_SERVICE_URL: z.string().url().default('http://localhost:4003'),
   REDIS_URL: z.string().min(1).optional()

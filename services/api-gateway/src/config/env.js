@@ -12,7 +12,9 @@ const envSchema = z.object({
   ARCHITECTURE_SERVICE_URL: z.string().url().default('http://localhost:4002'),
   IDENTITY_SERVICE_URL: z.string().url().optional(),
   SIMULATION_SERVICE_URL: z.string().url().optional(),
-  REDIS_URL: z.string().min(1).optional()
+  REDIS_URL: z.string().min(1).optional(),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(2),
+  GATEWAY_AI_TIMEOUT_MS: z.coerce.number().int().positive().default(35000)
 });
 
 const parsed = envSchema.safeParse(process.env);

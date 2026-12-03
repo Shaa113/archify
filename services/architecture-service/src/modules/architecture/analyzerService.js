@@ -1,4 +1,63 @@
+import crypto from 'node:crypto';
+import { z } from 'zod';
 import { validateArchitectureGraph } from './graphValidationService.js';
+
+const ALLOWED_NODE_TYPES = [
+  'client',
+  'dns',
+  'cdn',
+  'apiGateway',
+  'loadBalancer',
+  'appServer',
+  'worker',
+  'database',
+  'nosql',
+  'redis',
+  'queue',
+  'kafka',
+  'objectStorage',
+  'monitoring'
+];
+
+const addNodeOpSchema = z.object({
+  op: z.literal('add_node'),
+  tempId: z.string().min(1).max(60),
+  nodeType: z.enum(ALLOWED_NODE_TYPES),
+  label: z.string().trim().min(1).max(80),
+  position: z.object({
+    x: z.number().finite(),
+    y: z.number().finite()
+  })
+});
+
+const addEdgeOpSchema = z.object({
+  op: z.literal('add_edge'),
+  source: z.string().min(1).max(100),
+  target: z.string().min(1).max(100)
+});
+
+const removeEdgeOpSchema = z.object({
+  op: z.literal('remove_edge'),
+  edgeId: z.string().min(1).max(100)
+});
+
+const updateNodeOpSchema = z.object({
+  op: z.literal('update_node'),
+  nodeId: z.string().min(1).max(100),
+  label: z.string().trim().min(1).max(80).optional()
+});
+
+export const suggestedChangeSchema = z.object({
+  summary: z.string().trim().min(1).max(240),
+  operations: z.array(
+    z.discriminatedUnion('op', [
+      addNodeOpSchema,
+      addEdgeOpSchema,
+      removeEdgeOpSchema,
+      updateNodeOpSchema
+    ])
+  ).min(1).max(20)
+});
 
 const RULE_DETAILS = {
   EMPTY_ARCHITECTURE: {
@@ -87,11 +146,259 @@ function labelMap(nodes) {
   return new Map(nodes.map((n) => [n.id, String(n?.data?.label || n.id)]));
 }
 
+function nodeType(node) {
+  return String(node?.data?.type || '');
+}
+
+function buildSuggestedChange(ruleCode, item, nodes, edges) {
+  const byType = (types) => nodes.filter((n) => types.includes(nodeType(n)));
+  const entry = byType(['client', 'dns', 'cdn', 'apiGateway'])[0];
+  const lb = byType(['loadBalancer'])[0];
+  const apps = byType(['appServer']);
+  const dbs = byType(['database', 'nosql']);
+  const workers = byType(['worker']);
+
+  switch (ruleCode) {
+    case 'NO_ENTRY_POINT': {
+      const target = lb || apps[0] || nodes[0];
+      if (!target) return null;
+      const operations = [
+        {
+          op: 'add_node',
+          tempId: '__new_gateway__',
+          nodeType: 'apiGateway',
+          label: 'API Gateway',
+          position: { x: Math.max(40, (target.position?.x ?? 240) - 220), y: target.position?.y ?? 140 }
+        },
+        { op: 'add_edge', source: '__new_gateway__', target: target.id }
+      ];
+      return { summary: `Add an API Gateway and connect it to ${target.data?.label || target.id}.`, operations };
+    }
+
+    case 'DISCONNECTED_NODE':
+    case 'UNREACHABLE_NODE': {
+      const upstream = lb || apps[0] || entry;
+      const targetId = item.nodeIds?.[0];
+      if (!upstream || !targetId || upstream.id === targetId) return null;
+      const target = nodes.find((n) => n.id === targetId);
+      if (!target) return null;
+      return {
+        summary: `Connect ${upstream.data?.label || upstream.id} to ${target.data?.label || target.id}.`,
+        operations: [{ op: 'add_edge', source: upstream.id, target: target.id }]
+      };
+    }
+
+    case 'DUPLICATE_EDGE': {
+      const seen = new Set();
+      const dupes = [];
+      for (const edge of edges) {
+        const key = `${edge.source}->${edge.target}`;
+        if (seen.has(key)) dupes.push(edge.id);
+        else seen.add(key);
+      }
+      if (!dupes.length) return null;
+      return {
+        summary: `Remove ${dupes.length} duplicate edge(s).`,
+        operations: dupes.slice(0, 10).map((edgeId) => ({ op: 'remove_edge', edgeId }))
+      };
+    }
+
+    case 'APP_WITHOUT_DB_PATH': {
+      const appId = item.nodeIds?.[0] || apps[0]?.id;
+      const app = nodes.find((n) => n.id === appId);
+      if (!app) return null;
+      if (dbs[0]) {
+        return {
+          summary: `Connect ${app.data?.label || app.id} to ${dbs[0].data?.label || dbs[0].id}.`,
+          operations: [{ op: 'add_edge', source: app.id, target: dbs[0].id }]
+        };
+      }
+      return {
+        summary: `Add a Primary Database and connect ${app.data?.label || app.id} to it.`,
+        operations: [
+          {
+            op: 'add_node',
+            tempId: '__new_db__',
+            nodeType: 'database',
+            label: 'Primary Database',
+            position: { x: (app.position?.x ?? 360) + 220, y: (app.position?.y ?? 140) + 60 }
+          },
+          { op: 'add_edge', source: app.id, target: '__new_db__' }
+        ]
+      };
+    }
+
+    case 'MULTIPLE_SERVERS_NO_LB': {
+      if (apps.length < 2) return null;
+      const avgX = Math.round(apps.reduce((s, n) => s + (n.position?.x ?? 360), 0) / apps.length);
+      const avgY = Math.round(apps.reduce((s, n) => s + (n.position?.y ?? 140), 0) / apps.length);
+      const operations = [
+        {
+          op: 'add_node',
+          tempId: '__new_lb__',
+          nodeType: 'loadBalancer',
+          label: 'Load Balancer',
+          position: { x: Math.max(40, avgX - 200), y: avgY }
+        }
+      ];
+      if (entry) {
+        operations.push({ op: 'add_edge', source: entry.id, target: '__new_lb__' });
+      }
+      for (const app of apps.slice(0, 10)) {
+        operations.push({ op: 'add_edge', source: '__new_lb__', target: app.id });
+      }
+      return {
+        summary: `Insert a Load Balancer in front of ${apps.length} Application Server nodes.`,
+        operations
+      };
+    }
+
+    case 'QUEUE_WITHOUT_CONSUMER': {
+      const queueId = item.nodeIds?.[0];
+      const queue = nodes.find((n) => n.id === queueId);
+      if (!queue) return null;
+      const consumer = workers[0] || apps[0];
+      if (consumer) {
+        return {
+          summary: `Connect ${queue.data?.label || queue.id} to ${consumer.data?.label || consumer.id}.`,
+          operations: [{ op: 'add_edge', source: queue.id, target: consumer.id }]
+        };
+      }
+      return {
+        summary: `Add a Background Worker consumer for ${queue.data?.label || queue.id}.`,
+        operations: [
+          {
+            op: 'add_node',
+            tempId: '__new_worker__',
+            nodeType: 'worker',
+            label: 'Background Worker',
+            position: { x: (queue.position?.x ?? 420) + 220, y: queue.position?.y ?? 160 }
+          },
+          { op: 'add_edge', source: queue.id, target: '__new_worker__' }
+        ]
+      };
+    }
+
+    case 'DB_WITHOUT_CACHE': {
+      const upstream = apps[0] || lb || entry;
+      const db = dbs[0];
+      if (!upstream) return null;
+      const operations = [
+        {
+          op: 'add_node',
+          tempId: '__new_redis__',
+          nodeType: 'redis',
+          label: 'Redis Cache',
+          position: {
+            x: (db?.position?.x ?? (upstream.position?.x ?? 360) + 220),
+            y: Math.max(20, (db?.position?.y ?? upstream.position?.y ?? 180) - 130)
+          }
+        },
+        { op: 'add_edge', source: upstream.id, target: '__new_redis__' }
+      ];
+      return {
+        summary: `Add a Redis Cache connected from ${upstream.data?.label || upstream.id}.`,
+        operations
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+export function applySuggestedChangeOperations(architecture, rawSuggestedChange, { deterministicIds = false } = {}) {
+  const parsed = suggestedChangeSchema.safeParse(rawSuggestedChange);
+  if (!parsed.success) {
+    const err = new Error(parsed.error.issues[0]?.message || 'Invalid suggestedChange operations.');
+    err.statusCode = 400;
+    err.code = 'INVALID_OPERATIONS';
+    throw err;
+  }
+
+  const nextNodes = (architecture.nodes || []).map((n) => ({
+    ...n,
+    position: { ...(n.position || { x: 0, y: 0 }) },
+    data: { ...(n.data || {}) }
+  }));
+  let nextEdges = (architecture.edges || []).map((e) => ({ ...e }));
+
+  const tempIdToRealId = new Map();
+  const addedNodes = [];
+  const addedEdges = [];
+  const removedEdges = [];
+  const updatedNodes = [];
+  let seq = 1;
+  const makeId = (prefix) => (deterministicIds ? `${prefix}-preview-${seq++}` : `${prefix}-${crypto.randomUUID().slice(0, 8)}`);
+
+  for (const op of parsed.data.operations) {
+    if (op.op === 'add_node') {
+      const realId = makeId(op.nodeType);
+      tempIdToRealId.set(op.tempId, realId);
+      const newNode = {
+        id: realId,
+        type: 'architectureNode',
+        position: op.position,
+        data: { label: op.label, type: op.nodeType }
+      };
+      nextNodes.push(newNode);
+      addedNodes.push(newNode);
+    } else if (op.op === 'add_edge') {
+      const source = tempIdToRealId.get(op.source) || op.source;
+      const target = tempIdToRealId.get(op.target) || op.target;
+      const sourceExists = nextNodes.some((n) => n.id === source);
+      const targetExists = nextNodes.some((n) => n.id === target);
+      if (!sourceExists || !targetExists) {
+        const err = new Error('Edge operation references a missing component.');
+        err.statusCode = 400;
+        err.code = 'INVALID_OPERATIONS';
+        throw err;
+      }
+      const alreadyExists = nextEdges.some((e) => e.source === source && e.target === target);
+      if (!alreadyExists) {
+        const edge = { id: makeId('edge'), source, target };
+        nextEdges.push(edge);
+        addedEdges.push(edge);
+      }
+    } else if (op.op === 'remove_edge') {
+      const targetEdge = nextEdges.find((e) => e.id === op.edgeId);
+      if (targetEdge) {
+        nextEdges = nextEdges.filter((e) => e.id !== op.edgeId);
+        removedEdges.push(targetEdge);
+      }
+    } else if (op.op === 'update_node') {
+      const node = nextNodes.find((n) => n.id === op.nodeId);
+      if (!node) {
+        const err = new Error(`Target node ${op.nodeId} does not exist.`);
+        err.statusCode = 400;
+        err.code = 'INVALID_OPERATIONS';
+        throw err;
+      }
+      if (op.label) {
+        node.data.label = op.label;
+      }
+      updatedNodes.push(node);
+    }
+  }
+
+  return {
+    nodes: nextNodes,
+    edges: nextEdges,
+    diff: {
+      addedNodes,
+      addedEdges,
+      removedEdges,
+      updatedNodes
+    }
+  };
+}
+
 /**
  * Rules-based analyzer over a saved architecture graph and optional latest simulation run.
  */
 export function analyzeArchitecture(architecture, latestSimulationRun = null) {
   const nodes = Array.isArray(architecture?.nodes) ? architecture.nodes : [];
+  const edges = Array.isArray(architecture?.edges) ? architecture.edges : [];
   const names = labelMap(nodes);
   const validation = validateArchitectureGraph(architecture);
   const findings = [];
@@ -106,6 +413,7 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
       tradeoffs: 'Review trade-offs before changing.'
     };
     const affectedNames = item.nodeIds.map((id) => names.get(id) || id);
+    const suggestedChange = buildSuggestedChange(item.code, item, nodes, edges);
     findings.push({
       id: `${item.code}-${item.nodeIds.join('_') || 'global'}`,
       ruleId: item.code,
@@ -120,7 +428,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
       evidence: `Structural rule ${item.code} triggered on ${nodes.length} component(s).`,
       assumptions: 'Static topology analysis of saved nodes and directed edges.',
       impact: meta.impact,
-      tradeoffs: meta.tradeoffs
+      tradeoffs: meta.tradeoffs,
+      suggestedChange,
+      action: null
     });
   }
 
@@ -139,7 +449,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
       evidence: `${nodes.length} component(s) validated with 0 structural errors.`,
       assumptions: 'Static graph connectivity rules.',
       impact: 'Ready for capacity modeling.',
-      tradeoffs: 'Static checks do not measure runtime latency.'
+      tradeoffs: 'Static checks do not measure runtime latency.',
+      suggestedChange: null,
+      action: null
     });
   }
 
@@ -164,7 +476,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
         evidence: `Simulation (${ranAt}): throughput=${sim.throughputRps} req/s, rejected=${sim.rejectedRequestsRps} req/s.`,
         assumptions: (sim.assumptions || []).join(' '),
         impact: 'User-visible errors under peak load.',
-        tradeoffs: 'Scaling instances or adding queues increases infrastructure cost.'
+        tradeoffs: 'Scaling instances or adding queues increases infrastructure cost.',
+        suggestedChange: null,
+        action: null
       });
     }
 
@@ -185,7 +499,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
         evidence: `Simulation (${ranAt}): p95=${sim.estimatedP95LatencyMs} ms, bottleneck=${sim.bottleneck}.`,
         assumptions: (sim.assumptions || []).join(' '),
         impact: 'Caps maximum system throughput.',
-        tradeoffs: 'Horizontal scaling adds coordination overhead.'
+        tradeoffs: 'Horizontal scaling adds coordination overhead.',
+        suggestedChange: null,
+        action: null
       });
     } else {
       findings.push({
@@ -202,7 +518,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
         evidence: `Simulation (${ranAt}): 0 rejected req/s, p95=${sim.estimatedP95LatencyMs} ms.`,
         assumptions: (sim.assumptions || []).join(' '),
         impact: 'Meets modeled SLO targets.',
-        tradeoffs: 'Verify assumptions against real benchmarks.'
+        tradeoffs: 'Verify assumptions against real benchmarks.',
+        suggestedChange: null,
+        action: null
       });
     }
   } else if (nodes.length > 0) {
@@ -220,7 +538,9 @@ export function analyzeArchitecture(architecture, latestSimulationRun = null) {
       evidence: '0 simulation runs found in database.',
       assumptions: 'Analyzer incorporates latest SimulationRun metrics when present.',
       impact: 'Missing runtime utilization & latency estimates.',
-      tradeoffs: 'Takes a few seconds to configure assumptions.'
+      tradeoffs: 'Takes a few seconds to configure assumptions.',
+      suggestedChange: null,
+      action: { type: 'navigate', target: 'simulations', label: 'Go to Simulations' }
     });
   }
 

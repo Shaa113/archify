@@ -12,6 +12,7 @@ import { revokeAllBeforeNow, revokeToken } from './services/revocationService.js
 
 const app = express();
 
+app.set('trust proxy', env.TRUST_PROXY_HOPS);
 app.use(helmet());
 app.use(requestLogger);
 app.use(cors({
@@ -33,6 +34,14 @@ async function checkServiceReady(name, baseUrl) {
     clearTimeout(timer);
   }
 }
+
+app.get('/api/ip-check', (req, res) => {
+  res.status(200).json({
+    ip: req.ip,
+    ips: req.ips,
+    xff: req.headers['x-forwarded-for'] || null
+  });
+});
 
 app.get('/health', (_req, res) => {
   res.status(200).json({
@@ -72,7 +81,10 @@ app.use('/api', authGate);
 
 // Per-user rate limiters (run after authGate sets req.verifiedUserId)
 app.post('/api/ai/requirements', aiRateLimiter, (req, res) =>
-  forwardRequest(req, res, env.ARCHITECTURE_SERVICE_URL, 35_000)
+  forwardRequest(req, res, env.ARCHITECTURE_SERVICE_URL, {
+    timeoutMs: env.GATEWAY_AI_TIMEOUT_MS,
+    timeoutMessage: `AI generation exceeded ${env.GATEWAY_AI_TIMEOUT_MS}ms. Please shorten the prompt or try again.`
+  })
 );
 app.post('/api/simulations', simulationRateLimiter, (req, res) =>
   forwardRequest(req, res, env.SIMULATION_SERVICE_URL)
