@@ -7,7 +7,6 @@ export const SERVICE_TOPOLOGY = [
 
 export const API_ROUTE_CATALOG = [
   { method: 'GET', path: '/health', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', description: 'Gateway liveness check' },
-  { method: 'GET', path: '/api/ip-check', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', temporary: true, description: 'Temporary proxy hop diagnostics' },
   { method: 'GET', path: '/ready', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', description: 'Aggregate readiness check across all services' },
   { method: 'GET', path: '/api/meta/routes', service: 'architecture-service', targetPort: 4002, authRequired: false, rateLimit: 'None', description: 'Microservices route catalog' },
   { method: 'POST', path: '/api/auth/register', service: 'identity-service', targetPort: 4001, authRequired: false, rateLimit: '10 / 15m', description: 'Create user account and set archify_session cookie' },

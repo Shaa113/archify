@@ -72,19 +72,6 @@ test('strips spoofed X-User-Id, injects verified userId and x-internal-key', asy
   assert.equal(capturedHeaders['x-internal-key'], INTERNAL_KEY);
 });
 
-test('ip-check reports Express proxy-resolved IP and forwarding headers', async () => {
-  const res = await fetch(`${gatewayBaseUrl}/api/ip-check`, {
-    headers: {
-      'X-Forwarded-For': '198.51.100.10, 10.0.0.2'
-    }
-  });
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.equal(body.xff, '198.51.100.10, 10.0.0.2');
-  assert.equal(Array.isArray(body.ips), true);
-  assert.ok(typeof body.ip === 'string');
-});
-
 test('returns 401 when token is missing, invalid, missing jti, or expired on protected routes', async () => {
   const missing = await fetch(`${gatewayBaseUrl}/api/architectures`);
   assert.equal(missing.status, 401);
