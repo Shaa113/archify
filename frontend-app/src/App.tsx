@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { AppShell } from "./components/layout/AppShell"
+import { ToastProvider } from "./components/ui"
 import { Dashboard } from "./features/dashboard/Dashboard"
 import { ArchitectureStudio } from "./features/architectures/ArchitectureStudio"
 import { ArchitectureList } from "./features/architectures/ArchitectureList"
@@ -80,21 +81,21 @@ export default function App() {
     setStudioFinding(
       nodeId
         ? {
-            id: `validation-${nodeId}`,
-            ruleId: "VAL-GRAPH",
-            severity,
-            category: "Structural",
-            title: message || "Validation finding",
-            affected: nodeId,
-            componentIds: [nodeId],
-            explanation: message || "Highlighted from structural validation.",
-            whyItMatters: "Structural issues affect routing and reliability.",
-            recommendation: "Inspect and update connections in the studio.",
-            evidence: "Detected by structural graph validation.",
-            assumptions: "Static graph topology check.",
-            impact: "May block simulation or reduce reliability.",
-            tradeoffs: "Review component responsibilities before changing edges.",
-          }
+          id: `validation-${nodeId}`,
+          ruleId: "VAL-GRAPH",
+          severity,
+          category: "Structural",
+          title: message || "Validation finding",
+          affected: nodeId,
+          componentIds: [nodeId],
+          explanation: message || "Highlighted from structural validation.",
+          whyItMatters: "Structural issues affect routing and reliability.",
+          recommendation: "Inspect and update connections in the studio.",
+          evidence: "Detected by structural graph validation.",
+          assumptions: "Static graph topology check.",
+          impact: "May block simulation or reduce reliability.",
+          tradeoffs: "Review component responsibilities before changing edges.",
+        }
         : null,
     )
     setPage("studio")
@@ -147,13 +148,15 @@ export default function App() {
   }[page]
 
   return (
-    <AppShell
-      page={page}
-      onNavigate={navigate}
-      theme={settings.theme}
-      onToggleTheme={() => updateSettings({ theme: settings.theme === "dark" ? "light" : "dark" })}
-    >
-      {content}
-    </AppShell>
+    <ToastProvider>
+      <AppShell
+        page={page}
+        onNavigate={navigate}
+        theme={settings.theme}
+        onToggleTheme={() => updateSettings({ theme: settings.theme === "dark" ? "light" : "dark" })}
+      >
+        {content}
+      </AppShell>
+    </ToastProvider>
   )
 }

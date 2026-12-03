@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import { getRedisClient } from '../config/redis.js';
+import { getRedisClient, logRedisFailOpen } from '../config/redis.js';
 
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
 
@@ -9,7 +9,7 @@ export async function isTokenRevoked(decoded, redisClient = getRedisClient()) {
     return { revoked: true, reason: 'missing_jti' };
   }
   if (!redisClient || !redisClient.isReady) {
-    console.error('[revocation][redis] fail-open: Redis unavailable during token revocation check');
+    logRedisFailOpen('revocation:check', 'Redis unavailable');
     return { revoked: false, failOpen: true };
   }
 
@@ -26,7 +26,7 @@ export async function isTokenRevoked(decoded, redisClient = getRedisClient()) {
     }
     return { revoked: false };
   } catch (err) {
-    console.error(`[revocation][redis] fail-open on mGet: ${err?.message || err}`);
+    logRedisFailOpen('revocation:mGet', err);
     return { revoked: false, failOpen: true };
   }
 }

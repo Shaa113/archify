@@ -1,11 +1,17 @@
 import { apiRequest } from "./apiClient"
-import type { AnalysisRun, AnalyzerFinding, ReviewState } from "../features/analyzer/types"
+import type {
+  AnalysisRun,
+  AnalyzerFinding,
+  ReviewState,
+  SuggestedChangeDiff,
+} from "../features/analyzer/types"
 
 export interface AnalysisResponse {
   id: string
   architectureId?: string
   findings: AnalyzerFinding[]
   reviews?: Record<string, ReviewState>
+  appliedFindingIds?: string[]
   summary?: {
     errors: number
     warnings: number
@@ -14,6 +20,34 @@ export interface AnalysisResponse {
     score: number
   }
   analyzedAt: string
+}
+
+export interface PreviewChangeResponse {
+  status: string
+  summary: string
+  diff: SuggestedChangeDiff
+  resultingArchitecture: {
+    nodes: unknown[]
+    edges: unknown[]
+  }
+}
+
+export interface ApplyChangeResponse {
+  status: string
+  appliedFindingId: string
+  diff: SuggestedChangeDiff
+  architecture: {
+    _id: string
+    name: string
+    description: string
+    nodes: unknown[]
+    edges: unknown[]
+  }
+  validation: {
+    valid: boolean
+    errors: unknown[]
+    warnings: unknown[]
+  }
 }
 
 export const analyzerService = {
@@ -37,4 +71,14 @@ export const analyzerService = {
       method: "PATCH",
       body: JSON.stringify({ findingId, state }),
     }),
+  previewFinding: (analysisId: string, findingId: string) =>
+    apiRequest<PreviewChangeResponse>(
+      `/api/analysis/${analysisId}/findings/${encodeURIComponent(findingId)}/preview`,
+      { method: "POST" },
+    ),
+  applyFinding: (analysisId: string, findingId: string) =>
+    apiRequest<ApplyChangeResponse>(
+      `/api/analysis/${analysisId}/findings/${encodeURIComponent(findingId)}/apply`,
+      { method: "POST" },
+    ),
 }

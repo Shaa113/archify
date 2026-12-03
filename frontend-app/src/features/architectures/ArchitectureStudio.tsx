@@ -314,7 +314,7 @@ function StudioCanvas({
         type: "smoothstep",
         animated: true,
         markerEnd: { type: MarkerType.ArrowClosed },
-        style: { stroke: "#0f766e", strokeWidth: 2 },
+        style: { stroke: "var(--color-accent)", strokeWidth: 2 },
       })) : [])
       setName(starter?.title ?? "Untitled architecture")
       setDescription(starter?.description ?? "")
@@ -757,20 +757,14 @@ function StudioCanvas({
               variant={BackgroundVariant.Dots}
               gap={20}
               size={1.2}
-              color="#cbd5e1"
+              color="var(--color-border-strong)"
             />
             <Controls position="bottom-left" />
             <MiniMap
               position="bottom-right"
               pannable
               zoomable
-              nodeColor={(node) =>
-                node.data.color === "teal"
-                  ? "#14b8a6"
-                  : node.data.color === "violet"
-                    ? "#8b5cf6"
-                    : "#4f46f5"
-              }
+              nodeColor="var(--color-accent)"
             />
           </ReactFlow>
         </div>

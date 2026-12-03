@@ -1,34 +1,58 @@
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import {
-  Bell,
   Boxes,
-  ChevronsUpDown,
   CircleGauge,
   FileCheck2,
-  Route,
   LayoutDashboard,
   Library,
   LogOut,
+  Menu,
+  Moon,
+  Route,
   ScanSearch,
   Settings,
-  Moon,
   Sun,
   Workflow,
+  X,
 } from "lucide-react"
 import type { Page } from "../../App"
 import { IconButton } from "../ui"
 import { useAuth } from "../../hooks/useAuth"
 
-const nav: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "architectures", label: "My Architectures", icon: Boxes },
-  { id: "studio", label: "Architecture Studio", icon: Workflow },
-  { id: "templates", label: "Templates", icon: Library },
-  { id: "api-gateway", label: "API Gateway", icon: Route },
-  { id: "validation", label: "Validation", icon: FileCheck2 },
-  { id: "analyzer", label: "Analyzer", icon: ScanSearch },
-  { id: "simulations", label: "Simulations", icon: CircleGauge },
+interface NavItem {
+  id: Page
+  label: string
+  icon: typeof LayoutDashboard
+}
+
+const navSections: { section: string; items: NavItem[] }[] = [
+  {
+    section: "Overview",
+    items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    section: "Build",
+    items: [
+      { id: "studio", label: "Architecture Studio", icon: Workflow },
+      { id: "architectures", label: "My Architectures", icon: Boxes },
+      { id: "templates", label: "Templates", icon: Library },
+    ],
+  },
+  {
+    section: "Analyze",
+    items: [
+      { id: "validation", label: "Validation", icon: FileCheck2 },
+      { id: "analyzer", label: "Analyzer", icon: ScanSearch },
+      { id: "simulations", label: "Simulations", icon: CircleGauge },
+    ],
+  },
+  {
+    section: "Platform",
+    items: [{ id: "api-gateway", label: "API Gateway", icon: Route }],
+  },
 ]
+
+const allNavItems = navSections.flatMap((group) => group.items)
 
 export function AppShell({
   page,
@@ -44,15 +68,36 @@ export function AppShell({
   onToggleTheme: () => void
 }) {
   const { user, logout } = useAuth()
-  const label = nav.find((item) => item.id === page)?.label || "Settings"
+  const [mobileOpen, setMobileOpen] = useState(false)
+
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [page])
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [mobileOpen])
+
+  const label = allNavItems.find((item) => item.id === page)?.label || "Settings"
   const initials = user?.avatarInitials ?? "?"
   const displayName = user?.name ?? "User"
   const displayEmail = user?.email ?? ""
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        {/* Logo */}
+      <button
+        type="button"
+        className={`sidebar-backdrop ${mobileOpen ? "open" : ""}`}
+        aria-label="Close navigation menu"
+        onClick={() => setMobileOpen(false)}
+      />
+
+      <aside className={`sidebar ${mobileOpen ? "open" : ""}`} aria-label="Sidebar">
         <div className="brand">
           <span className="brand-mark">
             <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
@@ -60,32 +105,34 @@ export function AppShell({
           <strong>Archify</strong>
         </div>
 
-        <button className="workspace-button">
-          <span className="workspace-avatar">{initials.charAt(0)}</span>
-          <span>
-            <small>Workspace</small>
-            {displayName.split(" ")[0]}&apos;s workspace
-          </span>
-          <ChevronsUpDown size={15} />
-        </button>
-
         <nav className="main-nav" aria-label="Main navigation">
-          <p className="nav-label">Workspace</p>
-          {nav.map(({ id, label: itemLabel, icon: Icon }) => (
-            <button
-              key={id}
-              className={page === id ? "nav-item active" : "nav-item"}
-              onClick={() => onNavigate(id)}
-            >
-              <Icon size={18} />
-              <span>{itemLabel}</span>
-            </button>
+          {navSections.map((group) => (
+            <div className="nav-section" key={group.section}>
+              <p className="nav-label">{group.section}</p>
+              {group.items.map(({ id, label: itemLabel, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  title={itemLabel}
+                  className={page === id ? "nav-item active" : "nav-item"}
+                  onClick={() => onNavigate(id)}
+                >
+                  <Icon size={18} strokeWidth={1.5} />
+                  <span>{itemLabel}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => onNavigate("settings")}>
-            <Settings size={18} />
+          <button
+            type="button"
+            title="Settings"
+            className={page === "settings" ? "nav-item active" : "nav-item"}
+            onClick={() => onNavigate("settings")}
+          >
+            <Settings size={18} strokeWidth={1.5} />
             <span>Settings</span>
           </button>
 
@@ -95,49 +142,54 @@ export function AppShell({
               <strong>{displayName}</strong>
               <small>{displayEmail}</small>
             </span>
-            <button
-              className="icon-btn"
-              aria-label="Sign out"
-              title="Sign out"
-              onClick={logout}
-              style={{ border: 0, marginLeft: "auto" }}
-            >
-              <LogOut size={16} />
-            </button>
+            <IconButton label="Sign out" onClick={logout}>
+              <LogOut size={16} strokeWidth={1.5} />
+            </IconButton>
           </div>
         </div>
       </aside>
 
       <div className="app-main">
         <header className="topbar">
-          <div className="breadcrumbs">
-            <span>Archify</span>
-            <b>/</b>
-            <strong>{label}</strong>
-          </div>
-          <div className="topbar-actions">
-            <IconButton label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={onToggleTheme}>
-              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          <div className="topbar-left">
+            <IconButton
+              label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+              className="mobile-menu-btn"
+              onClick={() => setMobileOpen((prev) => !prev)}
+            >
+              {mobileOpen ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
             </IconButton>
-            <IconButton label="Notifications">
-              <Bell size={18} />
+            <div className="breadcrumbs">
+              <span>Archify</span>
+              <b>/</b>
+              <strong>{label}</strong>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <IconButton
+              label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              onClick={onToggleTheme}
+            >
+              {theme === "dark" ? (
+                <Sun size={18} strokeWidth={1.5} />
+              ) : (
+                <Moon size={18} strokeWidth={1.5} />
+              )}
             </IconButton>
             <button
+              type="button"
               className="avatar small"
               title={displayName}
               aria-label="Go to settings"
               onClick={() => onNavigate("settings")}
-              style={{ border: 0, cursor: "pointer" }}
             >
               {initials}
             </button>
           </div>
         </header>
-        <main
-          className={
-            page === "studio" ? "page-content studio-page" : "page-content"
-          }
-        >
+
+        <main className={page === "studio" ? "page-content studio-page" : "page-content"}>
           {children}
         </main>
       </div>

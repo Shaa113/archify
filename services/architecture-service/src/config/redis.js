@@ -2,6 +2,14 @@ import { createClient } from 'redis';
 import { env } from './env.js';
 
 let client = null;
+let outageLogged = false;
+
+export function logRedisFailOpen(context, err) {
+  if (!outageLogged) {
+    outageLogged = true;
+    console.error(`[architecture-service][redis] fail-open (${context}): ${err?.message || err}`);
+  }
+}
 
 export function getRedisClient() {
   if (!env.REDIS_URL) return null;
@@ -20,8 +28,15 @@ export function getRedisClient() {
       }
     });
 
+    client.on('ready', () => {
+      if (outageLogged) {
+        outageLogged = false;
+        console.log('✅ [architecture-service][redis] recovered: connection ready');
+      }
+    });
+
     client.on('error', (err) => {
-      console.error(`[architecture-service][redis] error: ${err?.message || err}`);
+      logRedisFailOpen('client', err);
     });
   }
   return client;

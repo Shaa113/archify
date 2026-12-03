@@ -1,8 +1,8 @@
-import { app } from './src/app.js';
 import { env } from './src/config/env.js';
 import { connectRedis, closeRedis } from './src/config/redis.js';
 
 await connectRedis();
+const { app } = await import('./src/app.js');
 
 const server = app.listen(env.PORT, () => {
   console.log(`🚪 API Gateway listening on http://localhost:${env.PORT}`);

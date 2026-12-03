@@ -13,6 +13,9 @@ const analysisRunSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  architectureUpdatedAt: {
+    type: Date
+  },
   revision: {
     type: String,
     default: 'v1'
@@ -24,6 +27,10 @@ const analysisRunSchema = new mongoose.Schema({
   reviews: {
     type: mongoose.Schema.Types.Mixed,
     default: {}
+  },
+  appliedFindingIds: {
+    type: [String],
+    default: []
   },
   summary: {
     errors: { type: Number, default: 0 },

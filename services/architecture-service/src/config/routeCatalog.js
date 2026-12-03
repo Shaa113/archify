@@ -7,6 +7,7 @@ export const SERVICE_TOPOLOGY = [
 
 export const API_ROUTE_CATALOG = [
   { method: 'GET', path: '/health', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', description: 'Gateway liveness check' },
+  { method: 'GET', path: '/api/ip-check', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', temporary: true, description: 'Temporary proxy hop diagnostics' },
   { method: 'GET', path: '/ready', service: 'api-gateway', targetPort: 8080, authRequired: false, rateLimit: 'None', description: 'Aggregate readiness check across all services' },
   { method: 'GET', path: '/api/meta/routes', service: 'architecture-service', targetPort: 4002, authRequired: false, rateLimit: 'None', description: 'Microservices route catalog' },
   { method: 'POST', path: '/api/auth/register', service: 'identity-service', targetPort: 4001, authRequired: false, rateLimit: '10 / 15m', description: 'Create user account and set archify_session cookie' },
@@ -31,6 +32,8 @@ export const API_ROUTE_CATALOG = [
   { method: 'GET', path: '/api/architectures/:id/analysis/history', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: 'None', description: 'List AnalysisRun history for architecture' },
   { method: 'GET', path: '/api/analysis/:id', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: 'None', description: 'Get AnalysisRun by ID' },
   { method: 'PATCH', path: '/api/analysis/:id/reviews', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: 'None', description: 'Persist finding review/dismiss state' },
+  { method: 'POST', path: '/api/analysis/:analysisId/findings/:findingId/preview', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: 'None', description: 'Preview suggested topology fix without modifying architecture' },
+  { method: 'POST', path: '/api/analysis/:analysisId/findings/:findingId/apply', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: 'None', description: 'Atomically apply validated suggested fix to architecture' },
   { method: 'POST', path: '/api/simulations', service: 'simulation-service', targetPort: 4003, authRequired: true, rateLimit: '30 / 15m', description: 'Run capacity model and persist SimulationRun' },
   { method: 'GET', path: '/api/simulations', service: 'simulation-service', targetPort: 4003, authRequired: true, rateLimit: 'None', description: 'List SimulationRuns (optional architectureId, paginated)' },
   { method: 'POST', path: '/api/ai/requirements', service: 'architecture-service', targetPort: 4002, authRequired: true, rateLimit: '10 / 15m', description: 'Generate versioned architecture blueprint via Gemini' },

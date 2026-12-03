@@ -13,8 +13,13 @@ import {
   Sparkles,
 } from "lucide-react"
 import type { Page } from "../../App"
-import { Badge, Button, Card, PageHeader, Select } from "../../components/ui"
-import { listArchitectures, type ArchitectureSummary } from "../../services/architectureService"
+import { Badge, Button, Card, PageHeader, Select, useToast } from "../../components/ui"
+import {
+  getArchitecture,
+  listArchitectures,
+  saveArchitecture,
+  type ArchitectureSummary,
+} from "../../services/architectureService"
 import { analyzerService, type AnalysisResponse } from "../../services/analyzerService"
 import { ApiError } from "../../services/apiClient"
 import { AnalyzerDetailPanel } from "./AnalyzerDetailPanel"
@@ -49,6 +54,15 @@ export function AnalyzerPage({
   const [sort, setSort] = useState("severity")
   const [selected, setSelected] = useState<AnalyzerFinding | null>(null)
   const [showHistory, setShowHistory] = useState(false)
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    architectureId: string
+    name: string
+    description: string
+    nodes: unknown[]
+    edges: unknown[]
+  } | null>(null)
+  const [undoing, setUndoing] = useState(false)
+  const { pushToast } = useToast()
 
   useEffect(() => {
     let active = true
@@ -156,6 +170,47 @@ export function AnalyzerPage({
     }
   }
 
+  async function handleApplyFinding(findingId: string) {
+    if (!analysis || !architectureId) return
+    const before = await getArchitecture(architectureId)
+    const snapshot = {
+      architectureId,
+      name: before.name,
+      description: before.description,
+      nodes: before.nodes,
+      edges: before.edges,
+    }
+    await analyzerService.applyFinding(analysis.id, findingId)
+    setUndoSnapshot(snapshot)
+    pushToast("Suggested change applied to architecture.", "success")
+    setSelected(null)
+    await runAnalysis()
+  }
+
+  async function handleUndo() {
+    if (!undoSnapshot) return
+    setUndoing(true)
+    setError("")
+    try {
+      await saveArchitecture(
+        {
+          name: undoSnapshot.name,
+          description: undoSnapshot.description,
+          nodes: undoSnapshot.nodes,
+          edges: undoSnapshot.edges,
+        },
+        undoSnapshot.architectureId,
+      )
+      setUndoSnapshot(null)
+      pushToast("Restored previous architecture topology.", "success")
+      await runAnalysis()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not undo change.")
+    } finally {
+      setUndoing(false)
+    }
+  }
+
   const findings = analysis?.findings ?? []
   const reviews = analysis?.reviews ?? {}
 
@@ -215,6 +270,15 @@ export function AnalyzerPage({
       />
 
       {error && <p role="alert" className="settings-alert settings-alert-error">{error}</p>}
+
+      {undoSnapshot && undoSnapshot.architectureId === architectureId && (
+        <div className="settings-alert settings-alert-success" role="status" style={{ justifyContent: "space-between" }}>
+          <span>Topology updated. Undo is available until you reload this page.</span>
+          <Button variant="secondary" onClick={() => void handleUndo()} disabled={undoing}>
+            {undoing ? "Restoring…" : "Undo last change"}
+          </Button>
+        </div>
+      )}
 
       {!isLoadingArchs && architectures.length > 0 && (
         <div className="analyzer-context">
@@ -360,10 +424,12 @@ export function AnalyzerPage({
         </>
       )}
 
-      {selected && (
+      {selected && analysis && (
         <AnalyzerDetailPanel
+          analysisId={analysis.id}
           finding={selected}
           reviewState={reviews[selected.id] || "open"}
+          isApplied={(analysis.appliedFindingIds ?? []).includes(selected.id)}
           onClose={() => setSelected(null)}
           onReview={() => void setReview(selected.id, "reviewed")}
           onDismiss={() => {
@@ -371,6 +437,8 @@ export function AnalyzerPage({
             setSelected(null)
           }}
           onView={() => onViewInArchitecture(selected, architectureId)}
+          onApply={handleApplyFinding}
+          onNavigateTarget={(target) => onNavigate(target)}
         />
       )}
       {showHistory && (
