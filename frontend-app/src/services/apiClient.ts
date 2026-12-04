@@ -52,8 +52,12 @@ export async function apiRequest<T>(
     if (response.status === 401 && !AUTH_CREDENTIAL_PATHS.has(path)) {
       unauthorizedHandler?.()
     }
+    const fallbackMessage =
+      response.status >= 502 && response.status <= 504
+        ? "The servers are waking up from sleep. Wait 15–20 seconds and try again."
+        : `Request failed with status ${response.status}.`
     throw new ApiError(
-      errorBody?.message || `Request failed with status ${response.status}.`,
+      errorBody?.message || fallbackMessage,
       response.status,
     )
   }
