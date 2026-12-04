@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import type { Page } from "../../App"
 import { IconButton } from "../ui"
+import logoUrl from "../../assets/logo.jpg"
 import { useAuth } from "../../hooks/useAuth"
 
 interface NavItem {
@@ -100,7 +101,7 @@ export function AppShell({
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`} aria-label="Sidebar">
         <div className="brand">
           <span className="brand-mark">
-            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
+            <img src={logoUrl} alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>

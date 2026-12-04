@@ -35,14 +35,6 @@ async function checkServiceReady(name, baseUrl) {
   }
 }
 
-app.get('/api/ip-check', (req, res) => {
-  res.status(200).json({
-    ip: req.ip,
-    ips: req.ips,
-    xff: req.headers['x-forwarded-for'] || null
-  });
-});
-
 app.get('/health', (_req, res) => {
   res.status(200).json({
     status: 'success',

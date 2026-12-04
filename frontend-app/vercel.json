@@ -4,10 +4,10 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://<GATEWAY-URL>/api/:path*"
+      "destination": "https://archify-api-gateway.onrender.com/api/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|logo\\.jpg|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ]

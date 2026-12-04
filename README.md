@@ -186,7 +186,7 @@ Create services in this order (set Root Directory to `services/<service-name>`):
    - `IDENTITY_SERVICE_URL=https://<identity-service>.onrender.com`
    - `ARCHITECTURE_SERVICE_URL=https://<architecture-service>.onrender.com`
    - `SIMULATION_SERVICE_URL=https://<simulation-service>.onrender.com`
-   - `TRUST_PROXY_HOPS=2` *(verify via `GET /api/ip-check` after deploy)*
+   - `TRUST_PROXY_HOPS=4` *(4 hops: Client -> Vercel -> Cloudflare -> Render)*
    - `GATEWAY_AI_TIMEOUT_MS=35000`
 
 ### 4. Vercel (`frontend-app`)

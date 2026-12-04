@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Eye, EyeOff, Lock, Mail, Moon, Sun, User } from "lucide-react"
 import { Button, Input } from "../../components/ui"
+import logoUrl from "../../assets/logo.jpg"
 import { useAuth } from "../../hooks/useAuth"
 import {
   passwordStrength,
@@ -57,7 +58,7 @@ export function LoginPage({ onNavigateToSignup, theme, onToggleTheme }: {
         </button>
         <div className="auth-brand">
           <span className="brand-mark">
-            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
+            <img src={logoUrl} alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>
@@ -195,7 +196,7 @@ export function SignupPage({ onNavigateToLogin, theme, onToggleTheme }: {
         </button>
         <div className="auth-brand">
           <span className="brand-mark">
-            <img src="/logo.jpg" alt="Archify" className="brand-mark-img" />
+            <img src={logoUrl} alt="Archify" className="brand-mark-img" />
           </span>
           <strong>Archify</strong>
         </div>
