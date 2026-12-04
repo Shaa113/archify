@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 const preferencesSchema = new mongoose.Schema({
-  theme: { type: String, enum: ['light', 'dark', 'system'], default: 'system' },
+  theme: { type: String, enum: ['light', 'dark', 'system'], default: 'light' },
   defaultSimulationRps: { type: Number, min: 1, max: 10_000_000, default: 2500 },
   emailNotifications: { type: Boolean, default: true },
   analysisNotifications: { type: Boolean, default: true },

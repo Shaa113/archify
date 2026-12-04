@@ -14,7 +14,7 @@
     <script>
       try {
         const settings = JSON.parse(localStorage.getItem("archify_settings") || "{}");
-        const dark = settings.theme === "dark" || (settings.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        const dark = settings.theme === "dark" || (settings.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
       } catch {}
     </script>

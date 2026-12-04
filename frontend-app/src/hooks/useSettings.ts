@@ -15,7 +15,7 @@ export interface Settings {
 const THEME_CACHE_KEY = "archify_settings"
 
 const defaults: Settings = {
-  theme: "system",
+  theme: "light",
   compactSidebar: false,
   defaultSimulationRps: 2500,
   emailNotifications: true,
